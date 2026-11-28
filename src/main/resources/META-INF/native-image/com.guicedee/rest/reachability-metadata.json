@@ -1,0 +1,18 @@
+{
+  "reflection": [
+    {
+      "type": "com.guicedee.rest.pathing.OperationRegistry",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ],
+      "fields": [
+        {
+          "name": "vertx"
+        }
+      ]
+    }
+  ]
+}

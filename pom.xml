@@ -22,9 +22,9 @@
         </license>
     </licenses>
     <scm>
-        <url>https://github.com/GuicedEE/Rest</url>
-        <connection>scm:git:https://github.com/GuicedEE/Rest.git</connection>
-        <developerConnection>scm:git:https://github.com/GuicedEE/Rest.git</developerConnection>
+        <url>https://github.com/GuicedEE/RestServices</url>
+        <connection>scm:git:https://github.com/GuicedEE/RestServices.git</connection>
+        <developerConnection>scm:git:https://github.com/GuicedEE/RestServices.git</developerConnection>
     </scm>
     <developers>
         <developer>
