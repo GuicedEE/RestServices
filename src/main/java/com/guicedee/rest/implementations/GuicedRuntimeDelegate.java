@@ -12,7 +12,7 @@ import java.util.*;
 import java.util.concurrent.CompletionStage;
 
 /**
- * Lightweight {@link RuntimeDelegate} for GuicedEE's Vert.x REST pipeline.
+ * Lightweight {@link RuntimeDelegate} for Guiced's Vert.x REST pipeline.
  * <p>
  * Supports {@link Response} building (status, entity, headers, media type) without
  * requiring a full JAX-RS implementation. Methods not needed by the Vert.x pipeline
@@ -27,17 +27,17 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
 
     @Override
     public UriBuilder createUriBuilder() {
-        throw new UnsupportedOperationException("UriBuilder is not supported in GuicedEE REST — use Vert.x routing directly.");
+        throw new UnsupportedOperationException("UriBuilder is not supported in Guiced REST — use Vert.x routing directly.");
     }
 
     @Override
     public VariantListBuilder createVariantListBuilder() {
-        throw new UnsupportedOperationException("VariantListBuilder is not supported in GuicedEE REST.");
+        throw new UnsupportedOperationException("VariantListBuilder is not supported in Guiced REST.");
     }
 
     @Override
     public <T> T createEndpoint(Application application, Class<T> endpointType) {
-        throw new UnsupportedOperationException("createEndpoint is not supported in GuicedEE REST — use Vert.x routing directly.");
+        throw new UnsupportedOperationException("createEndpoint is not supported in Guiced REST — use Vert.x routing directly.");
     }
 
     @SuppressWarnings("unchecked")
@@ -71,27 +71,27 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
 
     @Override
     public Link.Builder createLinkBuilder() {
-        throw new UnsupportedOperationException("Link.Builder is not supported in GuicedEE REST.");
+        throw new UnsupportedOperationException("Link.Builder is not supported in Guiced REST.");
     }
 
     @Override
     public SeBootstrap.Configuration.Builder createConfigurationBuilder() {
-        throw new UnsupportedOperationException("SeBootstrap is not supported in GuicedEE REST — use Vert.x web server.");
+        throw new UnsupportedOperationException("SeBootstrap is not supported in Guiced REST — use Vert.x web server.");
     }
 
     @Override
     public CompletionStage<SeBootstrap.Instance> bootstrap(Application application, SeBootstrap.Configuration configuration) {
-        throw new UnsupportedOperationException("SeBootstrap is not supported in GuicedEE REST — use Vert.x web server.");
+        throw new UnsupportedOperationException("SeBootstrap is not supported in Guiced REST — use Vert.x web server.");
     }
 
     @Override
     public CompletionStage<SeBootstrap.Instance> bootstrap(Class<? extends Application> clazz, SeBootstrap.Configuration configuration) {
-        throw new UnsupportedOperationException("SeBootstrap is not supported in GuicedEE REST — use Vert.x web server.");
+        throw new UnsupportedOperationException("SeBootstrap is not supported in Guiced REST — use Vert.x web server.");
     }
 
     @Override
     public EntityPart.Builder createEntityPartBuilder(String partName) {
-        throw new UnsupportedOperationException("EntityPart is not supported in GuicedEE REST.");
+        throw new UnsupportedOperationException("EntityPart is not supported in Guiced REST.");
     }
 
     // ─── ResponseBuilder ─────────────────────────────────────────────────────────

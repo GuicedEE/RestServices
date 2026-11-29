@@ -200,10 +200,10 @@ public class ResponseHandler {
     /**
      * Converts a result object to the byte representation for the response body.
      *
-     * <p>Uses the GuicedEE-configured {@code DefaultObjectMapper} (Jackson) for JSON
+     * <p>Uses the Guiced-configured {@code DefaultObjectMapper} (Jackson) for JSON
      * serialization. Vert.x's built-in {@code Json}/{@code DatabindCodec} is intentionally
      * avoided because it binds to Jackson 2 ({@code com.fasterxml.jackson.databind}); the
-     * GuicedEE runtime uses Jackson 3 ({@code tools.jackson.databind}), so delegating to the
+     * Guiced runtime uses Jackson 3 ({@code tools.jackson.databind}), so delegating to the
      * managed mapper keeps serialization consistent and avoids the
      * "Mapping ... is not available without Jackson Databind on the classpath" error.
      * For text/plain and other content types, the result is converted to a string.</p>
@@ -219,7 +219,7 @@ public class ResponseHandler {
         }
         // Check if the content type is JSON (handles variations like application/json;charset=utf-8)
         if (isJsonContentType(contentType)) {
-            // Use the GuicedEE-managed Jackson 3 ObjectMapper for serialization
+            // Use the Guiced-managed Jackson 3 ObjectMapper for serialization
             return encodeJson(result);
         } else if (contentType.equals(MediaType.TEXT_PLAIN) || contentType.startsWith("text/")) {
             return result.toString().getBytes(StandardCharsets.UTF_8);
@@ -230,7 +230,7 @@ public class ResponseHandler {
     }
 
     /**
-     * Serializes the given value to JSON bytes using the GuicedEE-managed Jackson 3
+     * Serializes the given value to JSON bytes using the Guiced-managed Jackson 3
      * {@code DefaultObjectMapper} binding.
      *
      * @param result The value to serialize

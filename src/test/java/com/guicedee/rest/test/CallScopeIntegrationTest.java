@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Integration test that verifies REST endpoints properly enter and exit
- * the GuicedEE CallScope, ensuring CallScopeProperties (source, etc.)
+ * the Guiced CallScope, ensuring CallScopeProperties (source, etc.)
  * are populated during request handling.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)

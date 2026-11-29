@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * End-to-end verification that DTO fields with digit-suffixed names
  * ({@code image1}, {@code image2}, {@code image3}) render correctly through the
- * REST service serialization path ({@code ResponseHandler} → GuicedEE Jackson 3 mapper).
+ * REST service serialization path ({@code ResponseHandler} → Guiced Jackson 3 mapper).
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 public class NumberedFieldRestTest

@@ -1,4 +1,4 @@
-# GuicedEE REST Services
+# Guiced REST Services
 
 REST supports explicit discovery without ClassGraph through `IGuiceDiscovery`. See [SPI registration and compatibility](SPI_DISCOVERY.md).
 
@@ -12,7 +12,7 @@ See [request binding and consumed media types](REQUEST_BINDING.md) for primitive
 ![Guice 7](https://img.shields.io/badge/Guice-7%2B-green)
 ![Vert.X 5](https://img.shields.io/badge/Vert.x-5%2B-green)
 
-Lightweight **Jakarta REST (JAX-RS) adapter for Vert.x 5** with full [GuicedEE](https://github.com/GuicedEE) integration.
+Lightweight **Jakarta REST (JAX-RS) adapter for Vert.x 5** with full [Guiced](https://github.com/GuicedEE) integration.
 Annotate your classes with standard `@Path`, `@GET`, `@POST`, etc. — routes are discovered at startup via ClassGraph and registered on the Vert.x `RouterConfig` automatically. Resource instances are created through Guice, so `@Inject` works everywhere.
 
 Built on [Vert.x 5](https://vertx.io/) · [Jakarta REST](https://jakarta.ee/specifications/restful-ws/) · [Google Guice](https://github.com/google/guice) · JPMS module `com.guicedee.rest` · Java 25+
@@ -65,7 +65,7 @@ public class HelloResource {
 }
 ```
 
-**Step 2** — Bootstrap GuicedEE (routes are discovered and registered automatically):
+**Step 2** — Bootstrap Guiced (routes are discovered and registered automatically):
 
 ```java
 IGuiceContext.registerModuleForScanning.add("my.app");
@@ -416,7 +416,7 @@ public class OrderResource {
 flowchart LR
     com_guicedee_rest["com.guicedee.rest"]
     com_guicedee_rest --> com_guicedee_vertx_web["com.guicedee.vertx.web<br/>Vert.x Web + Router SPI"]
-    com_guicedee_rest --> com_guicedee_client["com.guicedee.client<br/>GuicedEE SPI contracts"]
+    com_guicedee_rest --> com_guicedee_client["com.guicedee.client<br/>Guiced SPI contracts"]
     com_guicedee_rest --> io_vertx_auth_common["io.vertx.auth.common<br/>Vert.x auth"]
     com_guicedee_rest --> jakarta_ws_rs["jakarta.ws.rs<br/>Jakarta REST API"]
     com_guicedee_rest --> jakarta_annotation["jakarta.annotation<br/>Jakarta security annotations"]

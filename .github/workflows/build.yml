@@ -1,4 +1,4 @@
-name: GuicedEE Rest Library
+name: Guiced Rest Library
 on:
   workflow_dispatch:
     inputs:
