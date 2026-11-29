@@ -56,24 +56,27 @@ public class ParallelRestTest {
      * @param requireDistinctThreads when false, skips the distinct-thread assertion
      *                               (useful for async tests where callbacks coalesce onto one thread)
      */
-    private void logTimingsAndAssertParallel(String testName, List<RequestTiming> timings, boolean requireDistinctThreads) {
+    private void logTimingsAndAssertParallel(
+            String testName, List<RequestTiming> timings, boolean requireDistinctThreads) {
         timings.sort(Comparator.comparingLong(RequestTiming::startMs));
 
         long earliest = timings.stream().mapToLong(RequestTiming::startMs).min().orElse(0);
         long latestEnd = timings.stream().mapToLong(RequestTiming::endMs).max().orElse(0);
         long wallClock = latestEnd - earliest;
-        long sumOfDurations = timings.stream().mapToLong(RequestTiming::durationMs).sum();
+        long sumOfDurations =
+                timings.stream().mapToLong(RequestTiming::durationMs).sum();
 
         System.out.println();
         System.out.println("═══════════════════════════════════════════════════════════════");
         System.out.println("  " + testName + " — Timing Summary");
         System.out.println("═══════════════════════════════════════════════════════════════");
-        System.out.printf("  %-30s  %-25s  %8s  %8s  %8s  %6s%n",
-                "Request", "Thread", "Start", "End", "Duration", "Status");
+        System.out.printf(
+                "  %-30s  %-25s  %8s  %8s  %8s  %6s%n", "Request", "Thread", "Start", "End", "Duration", "Status");
         System.out.println("  " + "─".repeat(90));
 
         for (RequestTiming t : timings) {
-            System.out.printf("  %-30s  %-25s  %+7dms  %+7dms  %6dms  %6d%n",
+            System.out.printf(
+                    "  %-30s  %-25s  %+7dms  %+7dms  %6dms  %6d%n",
                     t.label(),
                     t.threadName(),
                     t.startMs() - earliest,
@@ -85,16 +88,20 @@ public class ParallelRestTest {
         System.out.println("  " + "─".repeat(90));
         System.out.printf("  Wall-clock time:       %d ms%n", wallClock);
         System.out.printf("  Sum of all durations:  %d ms%n", sumOfDurations);
-        System.out.printf("  Parallelism factor:    %.2fx  (sum / wall-clock)%n",
+        System.out.printf(
+                "  Parallelism factor:    %.2fx  (sum / wall-clock)%n",
                 wallClock > 0 ? (double) sumOfDurations / wallClock : 0);
-        System.out.printf("  Distinct threads used: %d%n",
+        System.out.printf(
+                "  Distinct threads used: %d%n",
                 timings.stream().map(RequestTiming::threadName).distinct().count());
         System.out.println("═══════════════════════════════════════════════════════════════");
         System.out.println();
 
-        long distinctThreads = timings.stream().map(RequestTiming::threadName).distinct().count();
+        long distinctThreads =
+                timings.stream().map(RequestTiming::threadName).distinct().count();
         if (requireDistinctThreads) {
-            assertTrue(distinctThreads >= 2,
+            assertTrue(
+                    distinctThreads >= 2,
                     testName + ": Expected at least 2 distinct threads but got " + distinctThreads);
         }
 
@@ -109,7 +116,8 @@ public class ParallelRestTest {
                 }
             }
         }
-        assertTrue(foundOverlap,
+        assertTrue(
+                foundOverlap,
                 testName + ": No overlapping request windows found — requests may have run sequentially!");
     }
 
@@ -152,7 +160,8 @@ public class ParallelRestTest {
                 long start = System.currentTimeMillis();
                 System.out.println("[" + Instant.now() + "] [" + thread + "] → GET /hello/user" + index);
 
-                HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+                HttpResponse<String> response = client.send(
+                        HttpRequest.newBuilder()
                                 .GET()
                                 .uri(new URI("http://localhost:8080/rest/hello/user" + index))
                                 .setHeader("Accept", "application/json")
@@ -162,8 +171,8 @@ public class ParallelRestTest {
                         HttpResponse.BodyHandlers.ofString());
 
                 long end = System.currentTimeMillis();
-                System.out.println("[" + Instant.now() + "] [" + thread + "] ← user" + index
-                        + " → " + response.statusCode() + " in " + (end - start) + "ms");
+                System.out.println("[" + Instant.now() + "] [" + thread + "] ← user" + index + " → "
+                        + response.statusCode() + " in " + (end - start) + "ms");
                 timings.add(new RequestTiming("GET user" + index, thread, start, end, response.statusCode()));
                 return response;
             }));
@@ -173,9 +182,10 @@ public class ParallelRestTest {
 
         for (int i = 0; i < parallelCount; i++) {
             HttpResponse<String> response = futures.get(i).get(15, TimeUnit.SECONDS);
-            assertEquals(200, response.statusCode(),
-                    "Parallel GET request " + i + " should return 200");
-            assertEquals("\"Hello user" + i + "\"", response.body(),
+            assertEquals(200, response.statusCode(), "Parallel GET request " + i + " should return 200");
+            assertEquals(
+                    "\"Hello user" + i + "\"",
+                    response.body(),
                     "Parallel GET request " + i + " should return correct greeting");
         }
 
@@ -202,9 +212,11 @@ public class ParallelRestTest {
                 startLatch.await();
                 String thread = Thread.currentThread().getName();
                 long start = System.currentTimeMillis();
-                System.out.println("[" + Instant.now() + "] [" + thread + "] → GET /hello/helloObject/parallel" + index);
+                System.out.println(
+                        "[" + Instant.now() + "] [" + thread + "] → GET /hello/helloObject/parallel" + index);
 
-                HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+                HttpResponse<String> response = client.send(
+                        HttpRequest.newBuilder()
                                 .GET()
                                 .uri(new URI("http://localhost:8080/rest/hello/helloObject/parallel" + index))
                                 .setHeader("Accept", "application/json")
@@ -213,8 +225,8 @@ public class ParallelRestTest {
                         HttpResponse.BodyHandlers.ofString());
 
                 long end = System.currentTimeMillis();
-                System.out.println("[" + Instant.now() + "] [" + thread + "] ← parallel" + index
-                        + " → " + response.statusCode() + " in " + (end - start) + "ms");
+                System.out.println("[" + Instant.now() + "] [" + thread + "] ← parallel" + index + " → "
+                        + response.statusCode() + " in " + (end - start) + "ms");
                 timings.add(new RequestTiming("GET obj parallel" + index, thread, start, end, response.statusCode()));
                 return response;
             }));
@@ -224,9 +236,10 @@ public class ParallelRestTest {
 
         for (int i = 0; i < parallelCount; i++) {
             HttpResponse<String> response = futures.get(i).get(15, TimeUnit.SECONDS);
-            assertEquals(200, response.statusCode(),
-                    "Parallel GET object request " + i + " should return 200");
-            assertEquals("{\"name\":\"parallel" + i + "\"}", response.body(),
+            assertEquals(200, response.statusCode(), "Parallel GET object request " + i + " should return 200");
+            assertEquals(
+                    "{\"name\":\"parallel" + i + "\"}",
+                    response.body(),
                     "Parallel GET object request " + i + " should return correct JSON");
         }
 
@@ -256,7 +269,8 @@ public class ParallelRestTest {
                 String requestBody = "{\"name\":\"Body" + index + "\"}";
                 System.out.println("[" + Instant.now() + "] [" + thread + "] → POST /hello/helloObject/Path" + index);
 
-                HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+                HttpResponse<String> response = client.send(
+                        HttpRequest.newBuilder()
                                 .POST(HttpRequest.BodyPublishers.ofString(requestBody))
                                 .uri(new URI("http://localhost:8080/rest/hello/helloObject/Path" + index))
                                 .setHeader("Accept", "application/json")
@@ -266,8 +280,8 @@ public class ParallelRestTest {
                         HttpResponse.BodyHandlers.ofString());
 
                 long end = System.currentTimeMillis();
-                System.out.println("[" + Instant.now() + "] [" + thread + "] ← POST Path" + index
-                        + " → " + response.statusCode() + " in " + (end - start) + "ms: " + response.body());
+                System.out.println("[" + Instant.now() + "] [" + thread + "] ← POST Path" + index + " → "
+                        + response.statusCode() + " in " + (end - start) + "ms: " + response.body());
                 timings.add(new RequestTiming("POST Path" + index, thread, start, end, response.statusCode()));
                 return response;
             }));
@@ -277,9 +291,10 @@ public class ParallelRestTest {
 
         for (int i = 0; i < parallelCount; i++) {
             HttpResponse<String> response = futures.get(i).get(15, TimeUnit.SECONDS);
-            assertEquals(200, response.statusCode(),
-                    "Parallel POST request " + i + " should return 200");
-            assertEquals("{\"name\":\"Path" + i + "Body" + i + "\"}", response.body(),
+            assertEquals(200, response.statusCode(), "Parallel POST request " + i + " should return 200");
+            assertEquals(
+                    "{\"name\":\"Path" + i + "Body" + i + "\"}",
+                    response.body(),
                     "Parallel POST request " + i + " should return correctly concatenated result");
         }
 
@@ -308,7 +323,8 @@ public class ParallelRestTest {
                 String requestBody = "{\"name\":\"PutBody" + index + "\"}";
                 System.out.println("[" + Instant.now() + "] [" + thread + "] → PUT /hello/helloObject/PutPath" + index);
 
-                HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+                HttpResponse<String> response = client.send(
+                        HttpRequest.newBuilder()
                                 .PUT(HttpRequest.BodyPublishers.ofString(requestBody))
                                 .uri(new URI("http://localhost:8080/rest/hello/helloObject/PutPath" + index))
                                 .setHeader("Accept", "application/json")
@@ -318,8 +334,8 @@ public class ParallelRestTest {
                         HttpResponse.BodyHandlers.ofString());
 
                 long end = System.currentTimeMillis();
-                System.out.println("[" + Instant.now() + "] [" + thread + "] ← PUT PutPath" + index
-                        + " → " + response.statusCode() + " in " + (end - start) + "ms: " + response.body());
+                System.out.println("[" + Instant.now() + "] [" + thread + "] ← PUT PutPath" + index + " → "
+                        + response.statusCode() + " in " + (end - start) + "ms: " + response.body());
                 timings.add(new RequestTiming("PUT PutPath" + index, thread, start, end, response.statusCode()));
                 return response;
             }));
@@ -329,9 +345,10 @@ public class ParallelRestTest {
 
         for (int i = 0; i < parallelCount; i++) {
             HttpResponse<String> response = futures.get(i).get(15, TimeUnit.SECONDS);
-            assertEquals(200, response.statusCode(),
-                    "Parallel PUT request " + i + " should return 200");
-            assertEquals("{\"name\":\"PUT:PutPath" + i + "PutBody" + i + "\"}", response.body(),
+            assertEquals(200, response.statusCode(), "Parallel PUT request " + i + " should return 200");
+            assertEquals(
+                    "{\"name\":\"PUT:PutPath" + i + "PutBody" + i + "\"}",
+                    response.body(),
                     "Parallel PUT request " + i + " should return correctly prefixed result");
         }
 
@@ -362,7 +379,8 @@ public class ParallelRestTest {
                 long start = System.currentTimeMillis();
                 System.out.println("[" + Instant.now() + "] [" + thread + "] → GET /hello/mixed" + index);
 
-                HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+                HttpResponse<String> response = client.send(
+                        HttpRequest.newBuilder()
                                 .GET()
                                 .uri(new URI("http://localhost:8080/rest/hello/mixed" + index))
                                 .setHeader("Accept", "application/json")
@@ -372,8 +390,8 @@ public class ParallelRestTest {
                         HttpResponse.BodyHandlers.ofString());
 
                 long end = System.currentTimeMillis();
-                System.out.println("[" + Instant.now() + "] [" + thread + "] ← GET mixed" + index
-                        + " → " + response.statusCode() + " in " + (end - start) + "ms");
+                System.out.println("[" + Instant.now() + "] [" + thread + "] ← GET mixed" + index + " → "
+                        + response.statusCode() + " in " + (end - start) + "ms");
                 timings.add(new RequestTiming("GET mixed" + index, thread, start, end, response.statusCode()));
 
                 assertEquals(200, response.statusCode(), "Mixed GET " + index + " should return 200");
@@ -389,9 +407,11 @@ public class ParallelRestTest {
                 String thread = Thread.currentThread().getName();
                 long start = System.currentTimeMillis();
                 String requestBody = "{\"name\":\"MixPost" + index + "\"}";
-                System.out.println("[" + Instant.now() + "] [" + thread + "] → POST /hello/helloObject/MixPath" + index);
+                System.out.println(
+                        "[" + Instant.now() + "] [" + thread + "] → POST /hello/helloObject/MixPath" + index);
 
-                HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+                HttpResponse<String> response = client.send(
+                        HttpRequest.newBuilder()
                                 .POST(HttpRequest.BodyPublishers.ofString(requestBody))
                                 .uri(new URI("http://localhost:8080/rest/hello/helloObject/MixPath" + index))
                                 .setHeader("Accept", "application/json")
@@ -401,8 +421,8 @@ public class ParallelRestTest {
                         HttpResponse.BodyHandlers.ofString());
 
                 long end = System.currentTimeMillis();
-                System.out.println("[" + Instant.now() + "] [" + thread + "] ← POST MixPath" + index
-                        + " → " + response.statusCode() + " in " + (end - start) + "ms: " + response.body());
+                System.out.println("[" + Instant.now() + "] [" + thread + "] ← POST MixPath" + index + " → "
+                        + response.statusCode() + " in " + (end - start) + "ms: " + response.body());
                 timings.add(new RequestTiming("POST MixPath" + index, thread, start, end, response.statusCode()));
 
                 assertEquals(200, response.statusCode(), "Mixed POST " + index + " should return 200");
@@ -418,9 +438,11 @@ public class ParallelRestTest {
                 String thread = Thread.currentThread().getName();
                 long start = System.currentTimeMillis();
                 String requestBody = "{\"name\":\"MixPut" + index + "\"}";
-                System.out.println("[" + Instant.now() + "] [" + thread + "] → PUT /hello/helloObject/MixPutPath" + index);
+                System.out.println(
+                        "[" + Instant.now() + "] [" + thread + "] → PUT /hello/helloObject/MixPutPath" + index);
 
-                HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+                HttpResponse<String> response = client.send(
+                        HttpRequest.newBuilder()
                                 .PUT(HttpRequest.BodyPublishers.ofString(requestBody))
                                 .uri(new URI("http://localhost:8080/rest/hello/helloObject/MixPutPath" + index))
                                 .setHeader("Accept", "application/json")
@@ -430,8 +452,8 @@ public class ParallelRestTest {
                         HttpResponse.BodyHandlers.ofString());
 
                 long end = System.currentTimeMillis();
-                System.out.println("[" + Instant.now() + "] [" + thread + "] ← PUT MixPutPath" + index
-                        + " → " + response.statusCode() + " in " + (end - start) + "ms: " + response.body());
+                System.out.println("[" + Instant.now() + "] [" + thread + "] ← PUT MixPutPath" + index + " → "
+                        + response.statusCode() + " in " + (end - start) + "ms: " + response.body());
                 timings.add(new RequestTiming("PUT MixPutPath" + index, thread, start, end, response.statusCode()));
 
                 assertEquals(200, response.statusCode(), "Mixed PUT " + index + " should return 200");
@@ -459,14 +481,18 @@ public class ParallelRestTest {
         for (int i = 0; i < requestsPerMethod; i++) {
             String result = results.get(requestsPerMethod + i);
             assertTrue(result.startsWith("POST:" + i + ":"), "POST result should be properly tagged");
-            assertTrue(result.contains("MixPath" + i + "MixPost" + i), "POST result should contain combined path and body");
+            assertTrue(
+                    result.contains("MixPath" + i + "MixPost" + i),
+                    "POST result should contain combined path and body");
         }
 
         // Verify PUT responses
         for (int i = 0; i < requestsPerMethod; i++) {
             String result = results.get(2 * requestsPerMethod + i);
             assertTrue(result.startsWith("PUT:" + i + ":"), "PUT result should be properly tagged");
-            assertTrue(result.contains("PUT:MixPutPath" + i + "MixPut" + i), "PUT result should contain prefixed combined path and body");
+            assertTrue(
+                    result.contains("PUT:MixPutPath" + i + "MixPut" + i),
+                    "PUT result should contain prefixed combined path and body");
         }
 
         executor.shutdown();
@@ -496,7 +522,8 @@ public class ParallelRestTest {
                         + "\",\"metadata\":{\"key\":\"val" + index + "\"}}";
                 System.out.println("[" + Instant.now() + "] [" + thread + "] → POST /hello/complex/Name" + index);
 
-                HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+                HttpResponse<String> response = client.send(
+                        HttpRequest.newBuilder()
                                 .POST(HttpRequest.BodyPublishers.ofString(requestBody))
                                 .uri(new URI("http://localhost:8080/rest/hello/complex/Name" + index))
                                 .setHeader("Accept", "application/json")
@@ -506,8 +533,8 @@ public class ParallelRestTest {
                         HttpResponse.BodyHandlers.ofString());
 
                 long end = System.currentTimeMillis();
-                System.out.println("[" + Instant.now() + "] [" + thread + "] ← complex Name" + index
-                        + " → " + response.statusCode() + " in " + (end - start) + "ms: " + response.body());
+                System.out.println("[" + Instant.now() + "] [" + thread + "] ← complex Name" + index + " → "
+                        + response.statusCode() + " in " + (end - start) + "ms: " + response.body());
                 timings.add(new RequestTiming("POST complex Name" + index, thread, start, end, response.statusCode()));
                 return response;
             }));
@@ -517,9 +544,10 @@ public class ParallelRestTest {
 
         for (int i = 0; i < parallelCount; i++) {
             HttpResponse<String> response = futures.get(i).get(15, TimeUnit.SECONDS);
-            assertEquals(200, response.statusCode(),
-                    "Parallel complex POST request " + i + " should return 200");
-            assertEquals("{\"name\":\"Name" + i + ":Type" + i + ":Class" + i + ":1\"}", response.body(),
+            assertEquals(200, response.statusCode(), "Parallel complex POST request " + i + " should return 200");
+            assertEquals(
+                    "{\"name\":\"Name" + i + ":Type" + i + ":Class" + i + ":1\"}",
+                    response.body(),
                     "Parallel complex POST request " + i + " should return correctly formatted result");
         }
 
@@ -550,7 +578,8 @@ public class ParallelRestTest {
                 long start = System.currentTimeMillis();
                 System.out.println("[" + Instant.now() + "] [" + thread + "] → identical GET sameUser #" + index);
 
-                HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+                HttpResponse<String> response = client.send(
+                        HttpRequest.newBuilder()
                                 .GET()
                                 .uri(new URI("http://localhost:8080/rest/hello/helloObject/sameUser"))
                                 .setHeader("Accept", "application/json")
@@ -559,8 +588,8 @@ public class ParallelRestTest {
                         HttpResponse.BodyHandlers.ofString());
 
                 long end = System.currentTimeMillis();
-                System.out.println("[" + Instant.now() + "] [" + thread + "] ← identical sameUser #" + index
-                        + " → " + response.statusCode() + " in " + (end - start) + "ms");
+                System.out.println("[" + Instant.now() + "] [" + thread + "] ← identical sameUser #" + index + " → "
+                        + response.statusCode() + " in " + (end - start) + "ms");
                 timings.add(new RequestTiming("identical #" + index, thread, start, end, response.statusCode()));
                 return response;
             }));
@@ -570,8 +599,7 @@ public class ParallelRestTest {
 
         for (Future<HttpResponse<String>> future : futures) {
             HttpResponse<String> response = future.get(15, TimeUnit.SECONDS);
-            if (response.statusCode() == 200
-                    && "{\"name\":\"sameUser\"}".equals(response.body())) {
+            if (response.statusCode() == 200 && "{\"name\":\"sameUser\"}".equals(response.body())) {
                 successCount.incrementAndGet();
             } else {
                 failureCount.incrementAndGet();
@@ -579,7 +607,9 @@ public class ParallelRestTest {
             }
         }
 
-        assertEquals(parallelCount, successCount.get(),
+        assertEquals(
+                parallelCount,
+                successCount.get(),
                 "All " + parallelCount + " identical parallel requests should succeed");
         assertEquals(0, failureCount.get(), "No requests should fail");
 
@@ -601,19 +631,20 @@ public class ParallelRestTest {
         for (int i = 0; i < parallelCount; i++) {
             final int index = i;
             long sendTime = System.currentTimeMillis();
-            futures.add(client.sendAsync(HttpRequest.newBuilder()
-                            .GET()
-                            .uri(new URI("http://localhost:8080/rest/hello/async" + index))
-                            .setHeader("Accept", "application/json")
-                            .setHeader("Content-Type", "application/json")
-                            .timeout(Duration.of(10, ChronoUnit.SECONDS))
-                            .build(),
-                    HttpResponse.BodyHandlers.ofString())
+            futures.add(client.sendAsync(
+                            HttpRequest.newBuilder()
+                                    .GET()
+                                    .uri(new URI("http://localhost:8080/rest/hello/async" + index))
+                                    .setHeader("Accept", "application/json")
+                                    .setHeader("Content-Type", "application/json")
+                                    .timeout(Duration.of(10, ChronoUnit.SECONDS))
+                                    .build(),
+                            HttpResponse.BodyHandlers.ofString())
                     .thenApply(response -> {
                         long end = System.currentTimeMillis();
                         String thread = Thread.currentThread().getName();
-                        System.out.println("[" + Instant.now() + "] [" + thread + "] ← async #" + index
-                                + " → " + response.statusCode() + " in " + (end - sendTime) + "ms");
+                        System.out.println("[" + Instant.now() + "] [" + thread + "] ← async #" + index + " → "
+                                + response.statusCode() + " in " + (end - sendTime) + "ms");
                         timings.add(new RequestTiming("async #" + index, thread, sendTime, end, response.statusCode()));
                         return response;
                     }));
@@ -622,15 +653,15 @@ public class ParallelRestTest {
         System.out.println("[" + Instant.now() + "] All " + parallelCount + " async requests dispatched");
 
         // Wait for all futures and verify
-        CompletableFuture<Void> allDone = CompletableFuture.allOf(
-                futures.toArray(new CompletableFuture[0]));
+        CompletableFuture<Void> allDone = CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]));
         allDone.get(15, TimeUnit.SECONDS);
 
         for (int i = 0; i < parallelCount; i++) {
             HttpResponse<String> response = futures.get(i).get();
-            assertEquals(200, response.statusCode(),
-                    "Async parallel request " + i + " should return 200");
-            assertEquals("\"Hello async" + i + "\"", response.body(),
+            assertEquals(200, response.statusCode(), "Async parallel request " + i + " should return 200");
+            assertEquals(
+                    "\"Hello async" + i + "\"",
+                    response.body(),
                     "Async parallel request " + i + " should return correct greeting");
         }
 
@@ -664,7 +695,8 @@ public class ParallelRestTest {
                     String label = "w" + currentWave + "/req" + index;
                     System.out.println("[" + Instant.now() + "] [" + thread + "] → " + label);
 
-                    HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+                    HttpResponse<String> response = client.send(
+                            HttpRequest.newBuilder()
                                     .GET()
                                     .uri(new URI("http://localhost:8080/rest/hello/wave" + currentWave + "req" + index))
                                     .setHeader("Accept", "application/json")
@@ -674,8 +706,8 @@ public class ParallelRestTest {
                             HttpResponse.BodyHandlers.ofString());
 
                     long end = System.currentTimeMillis();
-                    System.out.println("[" + Instant.now() + "] [" + thread + "] ← " + label
-                            + " → " + response.statusCode() + " in " + (end - start) + "ms");
+                    System.out.println("[" + Instant.now() + "] [" + thread + "] ← " + label + " → "
+                            + response.statusCode() + " in " + (end - start) + "ms");
                     allTimings.add(new RequestTiming(label, thread, start, end, response.statusCode()));
                     return response;
                 }));
@@ -685,9 +717,10 @@ public class ParallelRestTest {
 
             for (int i = 0; i < requestsPerWave; i++) {
                 HttpResponse<String> response = futures.get(i).get(15, TimeUnit.SECONDS);
-                assertEquals(200, response.statusCode(),
-                        "Wave " + wave + " request " + i + " should return 200");
-                assertEquals("\"Hello wave" + wave + "req" + i + "\"", response.body(),
+                assertEquals(200, response.statusCode(), "Wave " + wave + " request " + i + " should return 200");
+                assertEquals(
+                        "\"Hello wave" + wave + "req" + i + "\"",
+                        response.body(),
                         "Wave " + wave + " request " + i + " should return correct greeting");
                 totalSuccess.incrementAndGet();
             }
@@ -696,9 +729,7 @@ public class ParallelRestTest {
             assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
         }
 
-        assertEquals(waves * requestsPerWave, totalSuccess.get(),
-                "All requests across all waves should succeed");
+        assertEquals(waves * requestsPerWave, totalSuccess.get(), "All requests across all waves should succeed");
         logTimingsAndAssertParallel("testSustainedParallelLoad", new ArrayList<>(allTimings));
     }
 }
-

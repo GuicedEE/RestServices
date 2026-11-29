@@ -153,8 +153,7 @@ public class EventLoopHandlerVerticleTest {
 
         Optional<Verticle> result = VerticleBuilder.getVerticleAnnotation(HelloResource.class);
         assertTrue(result.isPresent(), "Should resolve to the most specific match");
-        assertEquals("child-pool", result.get().value(),
-                "Most specific (longest prefix) package should win");
+        assertEquals("child-pool", result.get().value(), "Most specific (longest prefix) package should win");
     }
 
     @Test
@@ -186,7 +185,8 @@ public class EventLoopHandlerVerticleTest {
     void testShouldRunOnWorkerThread_blockingReturnType() throws NoSuchMethodException {
         // HelloResource.hello returns String → blocking
         Method method = HelloResource.class.getMethod("hello", String.class);
-        assertTrue(EventLoopHandler.shouldRunOnWorkerThread(method),
+        assertTrue(
+                EventLoopHandler.shouldRunOnWorkerThread(method),
                 "Methods returning String should run on a worker thread");
     }
 
@@ -195,7 +195,8 @@ public class EventLoopHandlerVerticleTest {
     void testShouldRunOnWorkerThread_futureReturnType() throws NoSuchMethodException {
         // Use a method returning a Future type from our test helper
         Method method = FutureReturningResource.class.getMethod("asyncGet");
-        assertFalse(EventLoopHandler.shouldRunOnWorkerThread(method),
+        assertFalse(
+                EventLoopHandler.shouldRunOnWorkerThread(method),
                 "Methods returning Future should NOT run on a worker thread");
     }
 
@@ -203,7 +204,8 @@ public class EventLoopHandlerVerticleTest {
     @Order(12)
     void testShouldRunOnWorkerThread_uniReturnType() throws NoSuchMethodException {
         Method method = UniReturningResource.class.getMethod("reactiveGet");
-        assertFalse(EventLoopHandler.shouldRunOnWorkerThread(method),
+        assertFalse(
+                EventLoopHandler.shouldRunOnWorkerThread(method),
                 "Methods returning Uni should NOT run on a worker thread");
     }
 
@@ -230,13 +232,16 @@ public class EventLoopHandlerVerticleTest {
                 return;
             }
 
-            EventLoopHandler.executeTask(vertx, ctx, () -> {
-                executingThread.set(Thread.currentThread().getName());
-                ctx.response()
-                        .putHeader("content-type", "text/plain")
-                        .end("dispatched");
-                latch.countDown();
-            }, method, HelloResource.class);
+            EventLoopHandler.executeTask(
+                    vertx,
+                    ctx,
+                    () -> {
+                        executingThread.set(Thread.currentThread().getName());
+                        ctx.response().putHeader("content-type", "text/plain").end("dispatched");
+                        latch.countDown();
+                    },
+                    method,
+                    HelloResource.class);
         });
 
         var server = vertx.createHttpServer();
@@ -247,16 +252,18 @@ public class EventLoopHandlerVerticleTest {
 
         int port = server.actualPort();
         var client = java.net.http.HttpClient.newHttpClient();
-        client.send(java.net.http.HttpRequest.newBuilder()
-                .GET()
-                .uri(java.net.URI.create("http://localhost:" + port + "/dispatch-test"))
-                .build(), java.net.http.HttpResponse.BodyHandlers.ofString());
+        client.send(
+                java.net.http.HttpRequest.newBuilder()
+                        .GET()
+                        .uri(java.net.URI.create("http://localhost:" + port + "/dispatch-test"))
+                        .build(),
+                java.net.http.HttpResponse.BodyHandlers.ofString());
 
         assertTrue(latch.await(5, TimeUnit.SECONDS), "Task should complete");
         assertNotNull(executingThread.get(), "Thread name should be captured");
-        assertTrue(executingThread.get().contains("test-dispatch-pool"),
+        assertTrue(
+                executingThread.get().contains("test-dispatch-pool"),
                 "Task should execute on the named worker pool thread, but ran on: " + executingThread.get());
-
 
         server.close();
     }
@@ -280,13 +287,16 @@ public class EventLoopHandlerVerticleTest {
                 return;
             }
 
-            EventLoopHandler.executeTask(vertx, ctx, () -> {
-                executingThread.set(Thread.currentThread().getName());
-                ctx.response()
-                        .putHeader("content-type", "text/plain")
-                        .end("default-dispatched");
-                latch.countDown();
-            }, method, HelloResource.class);
+            EventLoopHandler.executeTask(
+                    vertx,
+                    ctx,
+                    () -> {
+                        executingThread.set(Thread.currentThread().getName());
+                        ctx.response().putHeader("content-type", "text/plain").end("default-dispatched");
+                        latch.countDown();
+                    },
+                    method,
+                    HelloResource.class);
         });
 
         var server = vertx.createHttpServer();
@@ -297,15 +307,18 @@ public class EventLoopHandlerVerticleTest {
 
         int port = server.actualPort();
         var client = java.net.http.HttpClient.newHttpClient();
-        client.send(java.net.http.HttpRequest.newBuilder()
-                .GET()
-                .uri(java.net.URI.create("http://localhost:" + port + "/default-pool-test"))
-                .build(), java.net.http.HttpResponse.BodyHandlers.ofString());
+        client.send(
+                java.net.http.HttpRequest.newBuilder()
+                        .GET()
+                        .uri(java.net.URI.create("http://localhost:" + port + "/default-pool-test"))
+                        .build(),
+                java.net.http.HttpResponse.BodyHandlers.ofString());
 
         assertTrue(latch.await(5, TimeUnit.SECONDS), "Task should complete");
         assertNotNull(executingThread.get(), "Thread name should be captured");
         // Should NOT contain our named pool
-        assertFalse(executingThread.get().contains("test-dispatch-pool"),
+        assertFalse(
+                executingThread.get().contains("test-dispatch-pool"),
                 "Task should NOT execute on a named pool when none is configured, ran on: " + executingThread.get());
 
         server.close();
@@ -332,13 +345,16 @@ public class EventLoopHandlerVerticleTest {
             }
 
             // This method returns Future → should NOT use executeBlocking
-            EventLoopHandler.executeTask(vertx, ctx, () -> {
-                executingThread.set(Thread.currentThread().getName());
-                ctx.response()
-                        .putHeader("content-type", "text/plain")
-                        .end("event-loop");
-                latch.countDown();
-            }, method, FutureReturningResource.class);
+            EventLoopHandler.executeTask(
+                    vertx,
+                    ctx,
+                    () -> {
+                        executingThread.set(Thread.currentThread().getName());
+                        ctx.response().putHeader("content-type", "text/plain").end("event-loop");
+                        latch.countDown();
+                    },
+                    method,
+                    FutureReturningResource.class);
         });
 
         var server = vertx.createHttpServer();
@@ -349,15 +365,18 @@ public class EventLoopHandlerVerticleTest {
 
         int port = server.actualPort();
         var client = java.net.http.HttpClient.newHttpClient();
-        client.send(java.net.http.HttpRequest.newBuilder()
-                .GET()
-                .uri(java.net.URI.create("http://localhost:" + port + "/event-loop-test"))
-                .build(), java.net.http.HttpResponse.BodyHandlers.ofString());
+        client.send(
+                java.net.http.HttpRequest.newBuilder()
+                        .GET()
+                        .uri(java.net.URI.create("http://localhost:" + port + "/event-loop-test"))
+                        .build(),
+                java.net.http.HttpResponse.BodyHandlers.ofString());
 
         assertTrue(latch.await(5, TimeUnit.SECONDS), "Task should complete");
         assertNotNull(executingThread.get(), "Thread name should be captured");
         // Event loop threads are named "vert.x-eventloop-thread-X"
-        assertTrue(executingThread.get().contains("vert.x-eventloop"),
+        assertTrue(
+                executingThread.get().contains("vert.x-eventloop"),
                 "Event-loop method should run on the event loop thread, but ran on: " + executingThread.get());
 
         server.close();
@@ -375,8 +394,7 @@ public class EventLoopHandlerVerticleTest {
         // HelloResource is in com.guicedee.rest.test → should get pool-a
         Optional<Verticle> resolved = VerticleBuilder.getVerticleAnnotation(HelloResource.class);
         assertTrue(resolved.isPresent());
-        assertEquals("pool-a", resolved.get().value(),
-                "HelloResource should resolve to pool-a");
+        assertEquals("pool-a", resolved.get().value(), "HelloResource should resolve to pool-a");
 
         // A class in com.example.other would get pool-b
         // (We can't easily create classes in other packages at runtime, so we verify the map directly)
@@ -409,4 +427,3 @@ public class EventLoopHandlerVerticleTest {
         }
     }
 }
-

@@ -41,4 +41,3 @@ public class CallScopeResource {
         return callScopeProperties.getSource().name();
     }
 }
-

@@ -61,7 +61,10 @@ public class ResponseHandler {
             // Cancel on client disconnect
             context.request().connection().closeHandler(v -> {
                 if (completed.compareAndSet(false, true)) {
-                    log.debug("Client disconnected, Future result discarded for {} {}", context.request().method(), context.request().path());
+                    log.debug(
+                            "Client disconnected, Future result discarded for {} {}",
+                            context.request().method(),
+                            context.request().path());
                 }
             });
             return;
@@ -76,27 +79,30 @@ public class ResponseHandler {
             final AtomicBoolean completed = new AtomicBoolean(false);
 
             // Subscribe to the Uni — this is the definitive START of this request's reactive chain
-            Cancellable cancellable = uni.subscribe().with(
-                item -> {
-                    // Definitive END (success) — process the resolved value and write the response
-                    if (completed.compareAndSet(false, true)) {
-                        processResponse(context, item, method);
-                    }
-                },
-                failure -> {
-                    // Definitive END (failure) — write the error response
-                    if (completed.compareAndSet(false, true)) {
-                        handleException(context, failure);
-                    }
-                }
-            );
+            Cancellable cancellable = uni.subscribe()
+                    .with(
+                            item -> {
+                                // Definitive END (success) — process the resolved value and write the response
+                                if (completed.compareAndSet(false, true)) {
+                                    processResponse(context, item, method);
+                                }
+                            },
+                            failure -> {
+                                // Definitive END (failure) — write the error response
+                                if (completed.compareAndSet(false, true)) {
+                                    handleException(context, failure);
+                                }
+                            });
 
             // If the client disconnects before the Uni completes, cancel the
             // subscription so no further work is performed for this request.
             context.request().connection().closeHandler(v -> {
                 if (completed.compareAndSet(false, true)) {
                     cancellable.cancel();
-                    log.debug("Client disconnected, cancelled Uni for {} {}", context.request().method(), context.request().path());
+                    log.debug(
+                            "Client disconnected, cancelled Uni for {} {}",
+                            context.request().method(),
+                            context.request().path());
                 }
             });
             return;
@@ -116,7 +122,10 @@ public class ResponseHandler {
                 headers.forEach((name, values) -> {
                     if (values != null) {
                         // According to HTTP spec, multiple header values can be joined by comma
-                        String joined = values.stream().map(String::valueOf).reduce((a, b) -> a + "," + b).orElse("");
+                        String joined = values.stream()
+                                .map(String::valueOf)
+                                .reduce((a, b) -> a + "," + b)
+                                .orElse("");
                         if (!joined.isEmpty()) {
                             context.response().putHeader(name, joined);
                         }
@@ -125,7 +134,8 @@ public class ResponseHandler {
             }
 
             // Content-Type (prefer entity-specific media type if present)
-            String contentType = jaxrs.getMediaType() != null ? jaxrs.getMediaType().toString() : getContentType(method);
+            String contentType =
+                    jaxrs.getMediaType() != null ? jaxrs.getMediaType().toString() : getContentType(method);
             if (contentType != null && !contentType.isEmpty()) {
                 context.response().putHeader("Content-Type", contentType);
             }
@@ -136,7 +146,8 @@ public class ResponseHandler {
                 context.response().end();
             } else {
                 try {
-                    byte[] responseBody = convertToResponseBody(entity, contentType != null ? contentType : MediaType.APPLICATION_JSON);
+                    byte[] responseBody = convertToResponseBody(
+                            entity, contentType != null ? contentType : MediaType.APPLICATION_JSON);
                     context.response().end(Buffer.buffer(responseBody));
                 } catch (Exception e) {
                     handleException(context, e);
@@ -270,7 +281,10 @@ public class ResponseHandler {
         // Get the status code for the exception
         int statusCode = ExceptionStatusMapper.getStatusCode(exception);
 
-        log.error("Error handling request: " + context.request().method() + " " + context.request().path(), exception);
+        log.error(
+                "Error handling request: " + context.request().method() + " "
+                        + context.request().path(),
+                exception);
         // Set the status code and end the response
         if (context.response().ended() || context.response().closed()) {
             return;
@@ -280,9 +294,8 @@ public class ResponseHandler {
             message = exception.getClass().getSimpleName();
         }
         context.response()
-               .setStatusCode(statusCode)
-               .putHeader("Content-Type", MediaType.TEXT_PLAIN)
-               .end(message);
+                .setStatusCode(statusCode)
+                .putHeader("Content-Type", MediaType.TEXT_PLAIN)
+                .end(message);
     }
-
 }

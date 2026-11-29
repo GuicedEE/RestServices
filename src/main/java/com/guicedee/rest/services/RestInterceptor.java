@@ -9,8 +9,7 @@ import io.vertx.core.Future;
  * logging, metrics, or other cross-cutting concerns. Returned futures allow
  * asynchronous setup and teardown.</p>
  */
-public interface RestInterceptor
-{
+public interface RestInterceptor {
     /**
      * Invoked before the resource method is executed.
      *

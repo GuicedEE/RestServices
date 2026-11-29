@@ -11,8 +11,7 @@ import lombok.extern.log4j.Log4j2;
  * REST-specific server customizations.</p>
  */
 @Log4j2
-public class GuicedRestHttpServerConfigurator implements VertxHttpServerConfigurator
-{
+public class GuicedRestHttpServerConfigurator implements VertxHttpServerConfigurator {
     /**
      * Configures the HTTP server for REST endpoints.
      *
@@ -20,8 +19,7 @@ public class GuicedRestHttpServerConfigurator implements VertxHttpServerConfigur
      * @return the configured HTTP server
      */
     @Override
-    public HttpServer builder(HttpServer builder)
-    {
+    public HttpServer builder(HttpServer builder) {
         log.debug("🔧 Configuring REST HTTP Server");
         return builder;
     }

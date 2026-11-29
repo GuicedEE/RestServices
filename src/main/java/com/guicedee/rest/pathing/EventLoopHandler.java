@@ -65,30 +65,36 @@ public class EventLoopHandler {
      * @param method The endpoint method being executed
      * @param resourceClass The REST resource class (used for verticle worker pool resolution)
      */
-    public static void executeTask(Vertx vertx, RoutingContext context, Runnable task, Method method, Class<?> resourceClass) {
+    public static void executeTask(
+            Vertx vertx, RoutingContext context, Runnable task, Method method, Class<?> resourceClass) {
         if (shouldRunOnWorkerThread(method)) {
             // Resolve the worker pool for the resource class's package
             Optional<Verticle> verticleOpt = VerticleBuilder.getVerticleAnnotation(resourceClass);
-            if (verticleOpt.isPresent() && verticleOpt.get().value() != null && !verticleOpt.get().value().isEmpty()) {
+            if (verticleOpt.isPresent()
+                    && verticleOpt.get().value() != null
+                    && !verticleOpt.get().value().isEmpty()) {
                 Verticle verticle = verticleOpt.get();
                 String poolName = verticle.value();
                 int poolSize = verticle.workerPoolSize();
                 long maxExecTime = verticle.maxWorkerExecuteTime();
                 java.util.concurrent.TimeUnit maxExecTimeUnit = verticle.maxWorkerExecuteTimeUnit();
 
-                WorkerExecutor executor = workerExecutors.computeIfAbsent(poolName,
+                WorkerExecutor executor = workerExecutors.computeIfAbsent(
+                        poolName,
                         name -> vertx.createSharedWorkerExecutor(name, poolSize, maxExecTime, maxExecTimeUnit));
 
                 executor.executeBlocking(() -> {
-                    task.run();
-                    return null;
-                }).onFailure(cause -> ResponseHandler.handleException(context, cause));
+                            task.run();
+                            return null;
+                        })
+                        .onFailure(cause -> ResponseHandler.handleException(context, cause));
             } else {
                 // No verticle worker pool defined — use the default Vert.x worker pool
                 vertx.executeBlocking(() -> {
-                    task.run();
-                    return null;
-                }).onFailure(cause -> ResponseHandler.handleException(context, cause));
+                            task.run();
+                            return null;
+                        })
+                        .onFailure(cause -> ResponseHandler.handleException(context, cause));
             }
         } else {
             // Execute on event loop
@@ -129,21 +135,25 @@ public class EventLoopHandler {
      * @param <T> The return type of the task
      * @return The result of the task, or {@code null} if an error occurs
      */
-    public static <T> T executeTaskWithResult(Vertx vertx, RoutingContext context, Supplier<T> task, Method method, Class<?> resourceClass) {
+    public static <T> T executeTaskWithResult(
+            Vertx vertx, RoutingContext context, Supplier<T> task, Method method, Class<?> resourceClass) {
         if (shouldRunOnWorkerThread(method)) {
             CompletableFuture<T> future = new CompletableFuture<>();
 
             // Resolve the worker pool for the resource class's package
             Optional<Verticle> verticleOpt = VerticleBuilder.getVerticleAnnotation(resourceClass);
             io.vertx.core.Future<T> blockingFuture;
-            if (verticleOpt.isPresent() && verticleOpt.get().value() != null && !verticleOpt.get().value().isEmpty()) {
+            if (verticleOpt.isPresent()
+                    && verticleOpt.get().value() != null
+                    && !verticleOpt.get().value().isEmpty()) {
                 Verticle verticle = verticleOpt.get();
                 String poolName = verticle.value();
                 int poolSize = verticle.workerPoolSize();
                 long maxExecTime = verticle.maxWorkerExecuteTime();
                 java.util.concurrent.TimeUnit maxExecTimeUnit = verticle.maxWorkerExecuteTimeUnit();
 
-                WorkerExecutor executor = workerExecutors.computeIfAbsent(poolName,
+                WorkerExecutor executor = workerExecutors.computeIfAbsent(
+                        poolName,
                         name -> vertx.createSharedWorkerExecutor(name, poolSize, maxExecTime, maxExecTimeUnit));
 
                 blockingFuture = executor.executeBlocking(task::get);
@@ -151,9 +161,7 @@ public class EventLoopHandler {
                 blockingFuture = vertx.executeBlocking(task::get);
             }
 
-            blockingFuture
-                    .onSuccess(future::complete)
-                    .onFailure(future::completeExceptionally);
+            blockingFuture.onSuccess(future::complete).onFailure(future::completeExceptionally);
 
             try {
                 return future.get();

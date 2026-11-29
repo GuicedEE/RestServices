@@ -13,16 +13,13 @@ import java.time.temporal.ChronoUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-public class RestEasyModuleTest
-{
-    public static void main(String[] args) throws Exception
-    {
+public class RestEasyModuleTest {
+    public static void main(String[] args) throws Exception {
         new RestEasyModuleTest().configureServlets();
     }
 
     @Test
-    void configureServlets() throws Exception
-    {
+    void configureServlets() throws Exception {
         // Initialize the Guice context
         IGuiceContext.instance().inject();
 
@@ -38,7 +35,8 @@ public class RestEasyModuleTest
 
         // Test the debug endpoint first to verify the router is working
         System.out.println("Testing debug endpoint...");
-        HttpResponse response = client.send(HttpRequest.newBuilder()
+        HttpResponse response = client.send(
+                HttpRequest.newBuilder()
                         .GET()
                         .uri(new URI("http://localhost:8080/debug"))
                         .timeout(Duration.of(5, ChronoUnit.SECONDS))
@@ -48,7 +46,8 @@ public class RestEasyModuleTest
 
         // Test the hello endpoint
         System.out.println("Testing hello endpoint...");
-        response = client.send(HttpRequest.newBuilder()
+        response = client.send(
+                HttpRequest.newBuilder()
                         .GET()
                         .uri(new URI("http://localhost:8080/rest/hello/world"))
                         .setHeader("Accept", "application/json")
@@ -61,7 +60,8 @@ public class RestEasyModuleTest
 
         // Test the helloObject endpoint
         System.out.println("Testing helloObject endpoint...");
-        response = client.send(HttpRequest.newBuilder()
+        response = client.send(
+                HttpRequest.newBuilder()
                         .GET()
                         .uri(new URI("http://localhost:8080/rest/hello/helloObject/world"))
                         .timeout(Duration.of(5, ChronoUnit.SECONDS))

@@ -27,7 +27,8 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
 
     @Override
     public UriBuilder createUriBuilder() {
-        throw new UnsupportedOperationException("UriBuilder is not supported in Guiced REST — use Vert.x routing directly.");
+        throw new UnsupportedOperationException(
+                "UriBuilder is not supported in Guiced REST — use Vert.x routing directly.");
     }
 
     @Override
@@ -37,7 +38,8 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
 
     @Override
     public <T> T createEndpoint(Application application, Class<T> endpointType) {
-        throw new UnsupportedOperationException("createEndpoint is not supported in Guiced REST — use Vert.x routing directly.");
+        throw new UnsupportedOperationException(
+                "createEndpoint is not supported in Guiced REST — use Vert.x routing directly.");
     }
 
     @SuppressWarnings("unchecked")
@@ -80,12 +82,14 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
     }
 
     @Override
-    public CompletionStage<SeBootstrap.Instance> bootstrap(Application application, SeBootstrap.Configuration configuration) {
+    public CompletionStage<SeBootstrap.Instance> bootstrap(
+            Application application, SeBootstrap.Configuration configuration) {
         throw new UnsupportedOperationException("SeBootstrap is not supported in Guiced REST — use Vert.x web server.");
     }
 
     @Override
-    public CompletionStage<SeBootstrap.Instance> bootstrap(Class<? extends Application> clazz, SeBootstrap.Configuration configuration) {
+    public CompletionStage<SeBootstrap.Instance> bootstrap(
+            Class<? extends Application> clazz, SeBootstrap.Configuration configuration) {
         throw new UnsupportedOperationException("SeBootstrap is not supported in Guiced REST — use Vert.x web server.");
     }
 
@@ -233,7 +237,10 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
             for (int i = 1; i < parts.length; i++) {
                 String param = parts[i].trim();
                 int eq = param.indexOf('=');
-                if (eq > 0) params.put(param.substring(0, eq).trim(), param.substring(eq + 1).trim());
+                if (eq > 0)
+                    params.put(
+                            param.substring(0, eq).trim(),
+                            param.substring(eq + 1).trim());
             }
             return new MediaType(type, subtype, params);
         }
@@ -486,7 +493,10 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
         public String getHeaderString(String name) {
             List<Object> values = headers.get(name);
             if (values == null || values.isEmpty()) return null;
-            return values.stream().map(String::valueOf).reduce((a, b) -> a + "," + b).orElse(null);
+            return values.stream()
+                    .map(String::valueOf)
+                    .reduce((a, b) -> a + "," + b)
+                    .orElse(null);
         }
     }
 
@@ -519,7 +529,9 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
                 String param = parts[i].trim();
                 int eq = param.indexOf('=');
                 if (eq > 0) {
-                    params.put(param.substring(0, eq).trim(), param.substring(eq + 1).trim());
+                    params.put(
+                            param.substring(0, eq).trim(),
+                            param.substring(eq + 1).trim());
                 }
             }
 
@@ -597,5 +609,3 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
         }
     }
 }
-
-

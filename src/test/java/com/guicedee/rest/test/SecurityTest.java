@@ -102,7 +102,10 @@ public class SecurityTest {
             public void method() {}
         }
         Method denyAllMethod = DenyAllClass.class.getMethod("method");
-        assertEquals(0, SecurityHandler.getRolesAllowed(DenyAllClass.class, denyAllMethod).size());
+        assertEquals(
+                0,
+                SecurityHandler.getRolesAllowed(DenyAllClass.class, denyAllMethod)
+                        .size());
 
         // Test with a method that has @RolesAllowed
         @RolesAllowed({"admin", "user"})
@@ -110,9 +113,14 @@ public class SecurityTest {
             public void method() {}
         }
         Method rolesAllowedMethod = RolesAllowedClass.class.getMethod("method");
-        assertEquals(2, SecurityHandler.getRolesAllowed(RolesAllowedClass.class, rolesAllowedMethod).size());
-        assertTrue(SecurityHandler.getRolesAllowed(RolesAllowedClass.class, rolesAllowedMethod).contains("admin"));
-        assertTrue(SecurityHandler.getRolesAllowed(RolesAllowedClass.class, rolesAllowedMethod).contains("user"));
+        assertEquals(
+                2,
+                SecurityHandler.getRolesAllowed(RolesAllowedClass.class, rolesAllowedMethod)
+                        .size());
+        assertTrue(SecurityHandler.getRolesAllowed(RolesAllowedClass.class, rolesAllowedMethod)
+                .contains("admin"));
+        assertTrue(SecurityHandler.getRolesAllowed(RolesAllowedClass.class, rolesAllowedMethod)
+                .contains("user"));
     }
 
     @Test
@@ -169,7 +177,8 @@ public class SecurityTest {
         // This should return a 401 Unauthorized status code
         System.out.println("Testing secured endpoint without authentication...");
         try {
-            HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+            HttpResponse<String> response = client.send(
+                    HttpRequest.newBuilder()
                             .GET()
                             .uri(new URI("http://localhost:8080/rest/secured"))
                             .timeout(Duration.of(5, ChronoUnit.SECONDS))

@@ -28,8 +28,9 @@ public class ExceptionStatusMapper {
     /**
      * Exception mappers discovered via the service loader, keyed by exception type.
      */
-    private static final Map<Class<? extends Throwable>, jakarta.ws.rs.ext.ExceptionMapper<? extends Throwable>> mappers = new HashMap<>();
-    
+    private static final Map<Class<? extends Throwable>, jakarta.ws.rs.ext.ExceptionMapper<? extends Throwable>>
+            mappers = new HashMap<>();
+
     static {
         // Initialize default status codes
         defaultStatusCodes.put(IllegalArgumentException.class, 400);
@@ -52,7 +53,8 @@ public class ExceptionStatusMapper {
         }
 
         // Load exception mappers from service loader
-        ServiceLoader<jakarta.ws.rs.ext.ExceptionMapper> serviceLoader = ServiceLoader.load(jakarta.ws.rs.ext.ExceptionMapper.class);
+        ServiceLoader<jakarta.ws.rs.ext.ExceptionMapper> serviceLoader =
+                ServiceLoader.load(jakarta.ws.rs.ext.ExceptionMapper.class);
         for (jakarta.ws.rs.ext.ExceptionMapper<?> mapper : serviceLoader) {
             Class<?> exceptionType = getExceptionType(mapper);
             if (exceptionType != null) {
@@ -60,7 +62,7 @@ public class ExceptionStatusMapper {
             }
         }
     }
-    
+
     /**
      * Attempts to infer the exception type handled by an exception mapper.
      *
@@ -79,7 +81,8 @@ public class ExceptionStatusMapper {
             java.lang.reflect.Type[] genericInterfaces = mapperClass.getGenericInterfaces();
             for (java.lang.reflect.Type genericInterface : genericInterfaces) {
                 if (genericInterface instanceof java.lang.reflect.ParameterizedType) {
-                    java.lang.reflect.ParameterizedType parameterizedType = (java.lang.reflect.ParameterizedType) genericInterface;
+                    java.lang.reflect.ParameterizedType parameterizedType =
+                            (java.lang.reflect.ParameterizedType) genericInterface;
                     if (parameterizedType.getRawType().equals(jakarta.ws.rs.ext.ExceptionMapper.class)) {
                         java.lang.reflect.Type[] typeArguments = parameterizedType.getActualTypeArguments();
                         if (typeArguments.length > 0 && typeArguments[0] instanceof Class) {
@@ -93,7 +96,7 @@ public class ExceptionStatusMapper {
         }
         return null;
     }
-    
+
     /**
      * Resolves the HTTP status code to use for a given exception.
      *
@@ -116,7 +119,7 @@ public class ExceptionStatusMapper {
         if (exception instanceof WebApplicationException) {
             return ((WebApplicationException) exception).getResponse().getStatus();
         }
-        
+
         // Check if there's a mapper for this exception
         jakarta.ws.rs.ext.ExceptionMapper<? extends Throwable> mapper = findMapper(exception.getClass());
         if (mapper != null) {
@@ -127,7 +130,7 @@ public class ExceptionStatusMapper {
                 // Ignore
             }
         }
-        
+
         // Check if there's a default status code for this exception
         Integer statusCode = findStatusCode(exception.getClass());
         if (statusCode != null) {
@@ -147,29 +150,30 @@ public class ExceptionStatusMapper {
         // Default to 500
         return 500;
     }
-    
+
     /**
      * Finds the closest {@link ExceptionMapper} for the provided exception type.
      *
      * @param exceptionClass The exception class to match
      * @return The mapper, or {@code null} if none found
      */
-    private static jakarta.ws.rs.ext.ExceptionMapper<? extends Throwable> findMapper(Class<? extends Throwable> exceptionClass) {
+    private static jakarta.ws.rs.ext.ExceptionMapper<? extends Throwable> findMapper(
+            Class<? extends Throwable> exceptionClass) {
         // Check if there's a mapper for this exact class
         jakarta.ws.rs.ext.ExceptionMapper<? extends Throwable> mapper = mappers.get(exceptionClass);
         if (mapper != null) {
             return mapper;
         }
-        
+
         // Check if there's a mapper for a superclass
         Class<?> superclass = exceptionClass.getSuperclass();
         if (superclass != null && Throwable.class.isAssignableFrom(superclass)) {
             return findMapper((Class<? extends Throwable>) superclass);
         }
-        
+
         return null;
     }
-    
+
     /**
      * Finds the closest default status code for the provided exception type.
      *
@@ -182,16 +186,16 @@ public class ExceptionStatusMapper {
         if (statusCode != null) {
             return statusCode;
         }
-        
+
         // Check if there's a status code for a superclass
         Class<?> superclass = exceptionClass.getSuperclass();
         if (superclass != null && Throwable.class.isAssignableFrom(superclass)) {
             return findStatusCode((Class<? extends Throwable>) superclass);
         }
-        
+
         return null;
     }
-    
+
     /**
      * Registers or overrides the status code for a specific exception class.
      *

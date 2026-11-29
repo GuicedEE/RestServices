@@ -60,18 +60,20 @@ public class ParallelVerticleRestTest {
         long earliest = timings.stream().mapToLong(RequestTiming::startMs).min().orElse(0);
         long latestEnd = timings.stream().mapToLong(RequestTiming::endMs).max().orElse(0);
         long wallClock = latestEnd - earliest;
-        long sumOfDurations = timings.stream().mapToLong(RequestTiming::durationMs).sum();
+        long sumOfDurations =
+                timings.stream().mapToLong(RequestTiming::durationMs).sum();
 
         System.out.println();
         System.out.println("═══════════════════════════════════════════════════════════════");
         System.out.println("  " + testName + " — Timing Summary");
         System.out.println("═══════════════════════════════════════════════════════════════");
-        System.out.printf("  %-30s  %-25s  %8s  %8s  %8s  %6s%n",
-                "Request", "Thread", "Start", "End", "Duration", "Status");
+        System.out.printf(
+                "  %-30s  %-25s  %8s  %8s  %8s  %6s%n", "Request", "Thread", "Start", "End", "Duration", "Status");
         System.out.println("  " + "─".repeat(90));
 
         for (RequestTiming t : timings) {
-            System.out.printf("  %-30s  %-25s  %+7dms  %+7dms  %6dms  %6d%n",
+            System.out.printf(
+                    "  %-30s  %-25s  %+7dms  %+7dms  %6dms  %6d%n",
                     t.label(),
                     t.threadName(),
                     t.startMs() - earliest,
@@ -83,9 +85,11 @@ public class ParallelVerticleRestTest {
         System.out.println("  " + "─".repeat(90));
         System.out.printf("  Wall-clock time:       %d ms%n", wallClock);
         System.out.printf("  Sum of all durations:  %d ms%n", sumOfDurations);
-        System.out.printf("  Parallelism factor:    %.2fx  (sum / wall-clock)%n",
+        System.out.printf(
+                "  Parallelism factor:    %.2fx  (sum / wall-clock)%n",
                 wallClock > 0 ? (double) sumOfDurations / wallClock : 0);
-        System.out.printf("  Distinct threads used: %d%n",
+        System.out.printf(
+                "  Distinct threads used: %d%n",
                 timings.stream().map(RequestTiming::threadName).distinct().count());
         System.out.println("═══════════════════════════════════════════════════════════════");
         System.out.println();
@@ -93,9 +97,10 @@ public class ParallelVerticleRestTest {
         // Prove parallelism: if requests ran sequentially, wallClock >= sumOfDurations.
         // With true parallelism the wall-clock should be significantly less than the sum.
         // We also verify at least 2 distinct threads were used.
-        long distinctThreads = timings.stream().map(RequestTiming::threadName).distinct().count();
-        assertTrue(distinctThreads >= 2,
-                testName + ": Expected at least 2 distinct threads but got " + distinctThreads);
+        long distinctThreads =
+                timings.stream().map(RequestTiming::threadName).distinct().count();
+        assertTrue(
+                distinctThreads >= 2, testName + ": Expected at least 2 distinct threads but got " + distinctThreads);
 
         // Check for time overlap: at least two requests must have overlapping [start, end] windows
         boolean foundOverlap = false;
@@ -110,7 +115,8 @@ public class ParallelVerticleRestTest {
                 }
             }
         }
-        assertTrue(foundOverlap,
+        assertTrue(
+                foundOverlap,
                 testName + ": No overlapping request windows found — requests may have run sequentially!");
     }
 
@@ -154,7 +160,8 @@ public class ParallelVerticleRestTest {
                 long start = System.currentTimeMillis();
                 System.out.println("[" + Instant.now() + "] [" + thread + "] → Sending GET to " + VERTICLES[idx]);
 
-                HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+                HttpResponse<String> response = client.send(
+                        HttpRequest.newBuilder()
                                 .GET()
                                 .uri(new URI(BASE + "/" + VERTICLES[idx] + "/testUser"))
                                 .setHeader("Accept", "application/json")
@@ -164,8 +171,8 @@ public class ParallelVerticleRestTest {
                         HttpResponse.BodyHandlers.ofString());
 
                 long end = System.currentTimeMillis();
-                System.out.println("[" + Instant.now() + "] [" + thread + "] ← " + VERTICLES[idx]
-                        + " responded " + response.statusCode() + " in " + (end - start) + "ms");
+                System.out.println("[" + Instant.now() + "] [" + thread + "] ← " + VERTICLES[idx] + " responded "
+                        + response.statusCode() + " in " + (end - start) + "ms");
                 timings.add(new RequestTiming("GET " + VERTICLES[idx], thread, start, end, response.statusCode()));
                 return response;
             }));
@@ -175,9 +182,10 @@ public class ParallelVerticleRestTest {
 
         for (int v = 0; v < VERTICLES.length; v++) {
             HttpResponse<String> response = futures.get(v).get(15, TimeUnit.SECONDS);
-            assertEquals(200, response.statusCode(),
-                    VERTICLES[v] + " GET should return 200");
-            assertEquals("\"Hello " + PREFIXES[v] + ":testUser\"", response.body(),
+            assertEquals(200, response.statusCode(), VERTICLES[v] + " GET should return 200");
+            assertEquals(
+                    "\"Hello " + PREFIXES[v] + ":testUser\"",
+                    response.body(),
                     VERTICLES[v] + " GET should return correct greeting");
         }
 
@@ -202,9 +210,11 @@ public class ParallelVerticleRestTest {
                 startLatch.await();
                 String thread = Thread.currentThread().getName();
                 long start = System.currentTimeMillis();
-                System.out.println("[" + Instant.now() + "] [" + thread + "] → Sending GET object to " + VERTICLES[idx]);
+                System.out.println(
+                        "[" + Instant.now() + "] [" + thread + "] → Sending GET object to " + VERTICLES[idx]);
 
-                HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+                HttpResponse<String> response = client.send(
+                        HttpRequest.newBuilder()
                                 .GET()
                                 .uri(new URI(BASE + "/" + VERTICLES[idx] + "/object/user"))
                                 .setHeader("Accept", "application/json")
@@ -213,8 +223,8 @@ public class ParallelVerticleRestTest {
                         HttpResponse.BodyHandlers.ofString());
 
                 long end = System.currentTimeMillis();
-                System.out.println("[" + Instant.now() + "] [" + thread + "] ← " + VERTICLES[idx]
-                        + " object responded " + response.statusCode() + " in " + (end - start) + "ms");
+                System.out.println("[" + Instant.now() + "] [" + thread + "] ← " + VERTICLES[idx] + " object responded "
+                        + response.statusCode() + " in " + (end - start) + "ms");
                 timings.add(new RequestTiming("GET obj " + VERTICLES[idx], thread, start, end, response.statusCode()));
                 return response;
             }));
@@ -224,9 +234,10 @@ public class ParallelVerticleRestTest {
 
         for (int v = 0; v < VERTICLES.length; v++) {
             HttpResponse<String> response = futures.get(v).get(15, TimeUnit.SECONDS);
-            assertEquals(200, response.statusCode(),
-                    VERTICLES[v] + " GET object should return 200");
-            assertEquals("{\"name\":\"" + PREFIXES[v] + ":user\"}", response.body(),
+            assertEquals(200, response.statusCode(), VERTICLES[v] + " GET object should return 200");
+            assertEquals(
+                    "{\"name\":\"" + PREFIXES[v] + ":user\"}",
+                    response.body(),
                     VERTICLES[v] + " GET object should return correct JSON");
         }
 
@@ -252,9 +263,11 @@ public class ParallelVerticleRestTest {
                 String thread = Thread.currentThread().getName();
                 long start = System.currentTimeMillis();
                 String body = "{\"name\":\"Body" + idx + "\"}";
-                System.out.println("[" + Instant.now() + "] [" + thread + "] → Sending POST to " + VERTICLES[idx] + " body=" + body);
+                System.out.println("[" + Instant.now() + "] [" + thread + "] → Sending POST to " + VERTICLES[idx]
+                        + " body=" + body);
 
-                HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+                HttpResponse<String> response = client.send(
+                        HttpRequest.newBuilder()
                                 .POST(HttpRequest.BodyPublishers.ofString(body))
                                 .uri(new URI(BASE + "/" + VERTICLES[idx] + "/object/Path" + idx))
                                 .setHeader("Accept", "application/json")
@@ -264,8 +277,8 @@ public class ParallelVerticleRestTest {
                         HttpResponse.BodyHandlers.ofString());
 
                 long end = System.currentTimeMillis();
-                System.out.println("[" + Instant.now() + "] [" + thread + "] ← " + VERTICLES[idx]
-                        + " POST responded " + response.statusCode() + " in " + (end - start) + "ms: " + response.body());
+                System.out.println("[" + Instant.now() + "] [" + thread + "] ← " + VERTICLES[idx] + " POST responded "
+                        + response.statusCode() + " in " + (end - start) + "ms: " + response.body());
                 timings.add(new RequestTiming("POST " + VERTICLES[idx], thread, start, end, response.statusCode()));
                 return response;
             }));
@@ -275,9 +288,10 @@ public class ParallelVerticleRestTest {
 
         for (int v = 0; v < VERTICLES.length; v++) {
             HttpResponse<String> response = futures.get(v).get(15, TimeUnit.SECONDS);
-            assertEquals(200, response.statusCode(),
-                    VERTICLES[v] + " POST should return 200");
-            assertEquals("{\"name\":\"" + PREFIXES[v] + ":Path" + v + ":Body" + v + "\"}", response.body(),
+            assertEquals(200, response.statusCode(), VERTICLES[v] + " POST should return 200");
+            assertEquals(
+                    "{\"name\":\"" + PREFIXES[v] + ":Path" + v + ":Body" + v + "\"}",
+                    response.body(),
                     VERTICLES[v] + " POST should return correct combined result");
         }
 
@@ -309,9 +323,11 @@ public class ParallelVerticleRestTest {
                     startLatch.await();
                     String thread = Thread.currentThread().getName();
                     long start = System.currentTimeMillis();
-                    System.out.println("[" + Instant.now() + "] [" + thread + "] → GET " + VERTICLES[verticleIdx] + "/req" + requestIdx);
+                    System.out.println("[" + Instant.now() + "] [" + thread + "] → GET " + VERTICLES[verticleIdx]
+                            + "/req" + requestIdx);
 
-                    HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+                    HttpResponse<String> response = client.send(
+                            HttpRequest.newBuilder()
                                     .GET()
                                     .uri(new URI(BASE + "/" + VERTICLES[verticleIdx] + "/req" + requestIdx))
                                     .setHeader("Accept", "application/json")
@@ -321,9 +337,10 @@ public class ParallelVerticleRestTest {
                             HttpResponse.BodyHandlers.ofString());
 
                     long end = System.currentTimeMillis();
-                    System.out.println("[" + Instant.now() + "] [" + thread + "] ← " + VERTICLES[verticleIdx]
-                            + "/req" + requestIdx + " → " + response.statusCode() + " in " + (end - start) + "ms");
-                    timings.add(new RequestTiming(VERTICLES[verticleIdx] + "/req" + requestIdx, thread, start, end, response.statusCode()));
+                    System.out.println("[" + Instant.now() + "] [" + thread + "] ← " + VERTICLES[verticleIdx] + "/req"
+                            + requestIdx + " → " + response.statusCode() + " in " + (end - start) + "ms");
+                    timings.add(new RequestTiming(
+                            VERTICLES[verticleIdx] + "/req" + requestIdx, thread, start, end, response.statusCode()));
 
                     assertEquals(200, response.statusCode());
                     return VERTICLES[verticleIdx] + ":" + requestIdx + ":" + response.body();
@@ -343,9 +360,11 @@ public class ParallelVerticleRestTest {
         for (int v = 0; v < VERTICLES.length; v++) {
             for (int i = 0; i < requestsPerVerticle; i++) {
                 String result = results.get(idx++);
-                assertTrue(result.startsWith(VERTICLES[v] + ":" + i + ":"),
+                assertTrue(
+                        result.startsWith(VERTICLES[v] + ":" + i + ":"),
                         "Result should be tagged for " + VERTICLES[v] + " request " + i);
-                assertTrue(result.contains("Hello " + PREFIXES[v] + ":req" + i),
+                assertTrue(
+                        result.contains("Hello " + PREFIXES[v] + ":req" + i),
                         "Result should contain correct greeting for " + VERTICLES[v]);
             }
         }
@@ -377,11 +396,14 @@ public class ParallelVerticleRestTest {
                     String thread = Thread.currentThread().getName();
                     long start = System.currentTimeMillis();
                     String body = "{\"name\":\"B" + verticleIdx + "_" + requestIdx + "\"}";
-                    System.out.println("[" + Instant.now() + "] [" + thread + "] → POST " + VERTICLES[verticleIdx] + "/object/P" + verticleIdx + "_" + requestIdx);
+                    System.out.println("[" + Instant.now() + "] [" + thread + "] → POST " + VERTICLES[verticleIdx]
+                            + "/object/P" + verticleIdx + "_" + requestIdx);
 
-                    HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+                    HttpResponse<String> response = client.send(
+                            HttpRequest.newBuilder()
                                     .POST(HttpRequest.BodyPublishers.ofString(body))
-                                    .uri(new URI(BASE + "/" + VERTICLES[verticleIdx] + "/object/P" + verticleIdx + "_" + requestIdx))
+                                    .uri(new URI(BASE + "/" + VERTICLES[verticleIdx] + "/object/P" + verticleIdx + "_"
+                                            + requestIdx))
                                     .setHeader("Accept", "application/json")
                                     .setHeader("Content-Type", "application/json")
                                     .timeout(Duration.of(10, ChronoUnit.SECONDS))
@@ -391,7 +413,12 @@ public class ParallelVerticleRestTest {
                     long end = System.currentTimeMillis();
                     System.out.println("[" + Instant.now() + "] [" + thread + "] ← POST " + VERTICLES[verticleIdx]
                             + " → " + response.statusCode() + " in " + (end - start) + "ms: " + response.body());
-                    timings.add(new RequestTiming("POST " + VERTICLES[verticleIdx] + "#" + requestIdx, thread, start, end, response.statusCode()));
+                    timings.add(new RequestTiming(
+                            "POST " + VERTICLES[verticleIdx] + "#" + requestIdx,
+                            thread,
+                            start,
+                            end,
+                            response.statusCode()));
 
                     assertEquals(200, response.statusCode());
                     return VERTICLES[verticleIdx] + ":" + requestIdx + ":" + response.body();
@@ -405,11 +432,12 @@ public class ParallelVerticleRestTest {
         for (int v = 0; v < VERTICLES.length; v++) {
             for (int i = 0; i < requestsPerVerticle; i++) {
                 String result = futures.get(idx++).get(15, TimeUnit.SECONDS);
-                assertTrue(result.startsWith(VERTICLES[v] + ":" + i + ":"),
+                assertTrue(
+                        result.startsWith(VERTICLES[v] + ":" + i + ":"),
                         "POST result should be tagged for " + VERTICLES[v] + " request " + i);
                 String expected = PREFIXES[v] + ":P" + v + "_" + i + ":B" + v + "_" + i;
-                assertTrue(result.contains(expected),
-                        "POST result should contain '" + expected + "' but was: " + result);
+                assertTrue(
+                        result.contains(expected), "POST result should contain '" + expected + "' but was: " + result);
             }
         }
 
@@ -442,7 +470,8 @@ public class ParallelVerticleRestTest {
                 long start = System.currentTimeMillis();
                 System.out.println("[" + Instant.now() + "] [" + thread + "] → GET " + VERTICLES[idx] + "/mixedUser");
 
-                HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+                HttpResponse<String> response = client.send(
+                        HttpRequest.newBuilder()
                                 .GET()
                                 .uri(new URI(BASE + "/" + VERTICLES[idx] + "/mixedUser"))
                                 .setHeader("Accept", "application/json")
@@ -452,8 +481,8 @@ public class ParallelVerticleRestTest {
                         HttpResponse.BodyHandlers.ofString());
 
                 long end = System.currentTimeMillis();
-                System.out.println("[" + Instant.now() + "] [" + thread + "] ← GET " + VERTICLES[idx]
-                        + " → " + response.statusCode() + " in " + (end - start) + "ms");
+                System.out.println("[" + Instant.now() + "] [" + thread + "] ← GET " + VERTICLES[idx] + " → "
+                        + response.statusCode() + " in " + (end - start) + "ms");
                 timings.add(new RequestTiming("GET " + VERTICLES[idx], thread, start, end, response.statusCode()));
 
                 assertEquals(200, response.statusCode());
@@ -469,9 +498,11 @@ public class ParallelVerticleRestTest {
                 String thread = Thread.currentThread().getName();
                 long start = System.currentTimeMillis();
                 String body = "{\"name\":\"MixBody" + idx + "\"}";
-                System.out.println("[" + Instant.now() + "] [" + thread + "] → POST " + VERTICLES[idx] + "/object/MixPath" + idx);
+                System.out.println(
+                        "[" + Instant.now() + "] [" + thread + "] → POST " + VERTICLES[idx] + "/object/MixPath" + idx);
 
-                HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+                HttpResponse<String> response = client.send(
+                        HttpRequest.newBuilder()
                                 .POST(HttpRequest.BodyPublishers.ofString(body))
                                 .uri(new URI(BASE + "/" + VERTICLES[idx] + "/object/MixPath" + idx))
                                 .setHeader("Accept", "application/json")
@@ -481,8 +512,8 @@ public class ParallelVerticleRestTest {
                         HttpResponse.BodyHandlers.ofString());
 
                 long end = System.currentTimeMillis();
-                System.out.println("[" + Instant.now() + "] [" + thread + "] ← POST " + VERTICLES[idx]
-                        + " → " + response.statusCode() + " in " + (end - start) + "ms: " + response.body());
+                System.out.println("[" + Instant.now() + "] [" + thread + "] ← POST " + VERTICLES[idx] + " → "
+                        + response.statusCode() + " in " + (end - start) + "ms: " + response.body());
                 timings.add(new RequestTiming("POST " + VERTICLES[idx], thread, start, end, response.statusCode()));
 
                 assertEquals(200, response.statusCode());
@@ -500,19 +531,22 @@ public class ParallelVerticleRestTest {
         // Verify GET results
         for (int v = 0; v < VERTICLES.length; v++) {
             String result = results.get(v);
-            assertTrue(result.startsWith("GET:" + VERTICLES[v] + ":"),
-                    "GET result should be tagged for " + VERTICLES[v]);
-            assertTrue(result.contains("Hello " + PREFIXES[v] + ":mixedUser"),
+            assertTrue(
+                    result.startsWith("GET:" + VERTICLES[v] + ":"), "GET result should be tagged for " + VERTICLES[v]);
+            assertTrue(
+                    result.contains("Hello " + PREFIXES[v] + ":mixedUser"),
                     "GET result for " + VERTICLES[v] + " should contain correct greeting");
         }
 
         // Verify POST results
         for (int v = 0; v < VERTICLES.length; v++) {
             String result = results.get(VERTICLES.length + v);
-            assertTrue(result.startsWith("POST:" + VERTICLES[v] + ":"),
+            assertTrue(
+                    result.startsWith("POST:" + VERTICLES[v] + ":"),
                     "POST result should be tagged for " + VERTICLES[v]);
             String expected = PREFIXES[v] + ":MixPath" + v + ":MixBody" + v;
-            assertTrue(result.contains(expected),
+            assertTrue(
+                    result.contains(expected),
                     "POST result for " + VERTICLES[v] + " should contain '" + expected + "'");
         }
 
@@ -553,10 +587,11 @@ public class ParallelVerticleRestTest {
                         String label = "w" + currentWave + " " + VERTICLES[verticleIdx] + "/r" + requestIdx;
                         System.out.println("[" + Instant.now() + "] [" + thread + "] → " + label);
 
-                        HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+                        HttpResponse<String> response = client.send(
+                                HttpRequest.newBuilder()
                                         .GET()
-                                        .uri(new URI(BASE + "/" + VERTICLES[verticleIdx]
-                                                + "/w" + currentWave + "r" + requestIdx))
+                                        .uri(new URI(BASE + "/" + VERTICLES[verticleIdx] + "/w" + currentWave + "r"
+                                                + requestIdx))
                                         .setHeader("Accept", "application/json")
                                         .setHeader("Content-Type", "application/json")
                                         .timeout(Duration.of(10, ChronoUnit.SECONDS))
@@ -564,8 +599,8 @@ public class ParallelVerticleRestTest {
                                 HttpResponse.BodyHandlers.ofString());
 
                         long end = System.currentTimeMillis();
-                        System.out.println("[" + Instant.now() + "] [" + thread + "] ← " + label
-                                + " → " + response.statusCode() + " in " + (end - start) + "ms");
+                        System.out.println("[" + Instant.now() + "] [" + thread + "] ← " + label + " → "
+                                + response.statusCode() + " in " + (end - start) + "ms");
                         allTimings.add(new RequestTiming(label, thread, start, end, response.statusCode()));
                         return response;
                     }));
@@ -578,9 +613,13 @@ public class ParallelVerticleRestTest {
             for (int v = 0; v < VERTICLES.length; v++) {
                 for (int i = 0; i < requestsPerVerticlePerWave; i++) {
                     HttpResponse<String> response = futures.get(idx++).get(15, TimeUnit.SECONDS);
-                    assertEquals(200, response.statusCode(),
+                    assertEquals(
+                            200,
+                            response.statusCode(),
                             "Wave " + wave + " " + VERTICLES[v] + " req " + i + " should return 200");
-                    assertEquals("\"Hello " + PREFIXES[v] + ":w" + wave + "r" + i + "\"", response.body(),
+                    assertEquals(
+                            "\"Hello " + PREFIXES[v] + ":w" + wave + "r" + i + "\"",
+                            response.body(),
                             "Wave " + wave + " " + VERTICLES[v] + " req " + i + " should return correct greeting");
                     totalSuccess.incrementAndGet();
                 }
@@ -591,8 +630,7 @@ public class ParallelVerticleRestTest {
         }
 
         int expectedTotal = waves * requestsPerVerticlePerWave * VERTICLES.length;
-        assertEquals(expectedTotal, totalSuccess.get(),
-                "All requests across all waves and verticles should succeed");
+        assertEquals(expectedTotal, totalSuccess.get(), "All requests across all waves and verticles should succeed");
         logTimingsAndAssertParallel("testSustainedWavesAcrossVerticles", new ArrayList<>(allTimings));
     }
 
@@ -613,20 +651,21 @@ public class ParallelVerticleRestTest {
                 final int verticleIdx = v;
                 final int requestIdx = i;
                 long sendTime = System.currentTimeMillis();
-                CompletableFuture<String> future = client.sendAsync(HttpRequest.newBuilder()
-                                .GET()
-                                .uri(new URI(BASE + "/" + VERTICLES[verticleIdx] + "/async" + requestIdx))
-                                .setHeader("Accept", "application/json")
-                                .setHeader("Content-Type", "application/json")
-                                .timeout(Duration.of(10, ChronoUnit.SECONDS))
-                                .build(),
-                        HttpResponse.BodyHandlers.ofString())
+                CompletableFuture<String> future = client.sendAsync(
+                                HttpRequest.newBuilder()
+                                        .GET()
+                                        .uri(new URI(BASE + "/" + VERTICLES[verticleIdx] + "/async" + requestIdx))
+                                        .setHeader("Accept", "application/json")
+                                        .setHeader("Content-Type", "application/json")
+                                        .timeout(Duration.of(10, ChronoUnit.SECONDS))
+                                        .build(),
+                                HttpResponse.BodyHandlers.ofString())
                         .thenApply(response -> {
                             long end = System.currentTimeMillis();
                             String thread = Thread.currentThread().getName();
                             String label = "async " + VERTICLES[verticleIdx] + "#" + requestIdx;
-                            System.out.println("[" + Instant.now() + "] [" + thread + "] ← " + label
-                                    + " → " + response.statusCode() + " in " + (end - sendTime) + "ms");
+                            System.out.println("[" + Instant.now() + "] [" + thread + "] ← " + label + " → "
+                                    + response.statusCode() + " in " + (end - sendTime) + "ms");
                             timings.add(new RequestTiming(label, thread, sendTime, end, response.statusCode()));
                             assertEquals(200, response.statusCode());
                             return VERTICLES[verticleIdx] + ":" + requestIdx + ":" + response.body();
@@ -635,19 +674,21 @@ public class ParallelVerticleRestTest {
             }
         }
 
-        System.out.println("[" + Instant.now() + "] All " + (VERTICLES.length * requestsPerVerticle) + " async requests dispatched");
+        System.out.println("[" + Instant.now() + "] All " + (VERTICLES.length * requestsPerVerticle)
+                + " async requests dispatched");
 
-        CompletableFuture<Void> allDone = CompletableFuture.allOf(
-                futures.toArray(new CompletableFuture[0]));
+        CompletableFuture<Void> allDone = CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]));
         allDone.get(20, TimeUnit.SECONDS);
 
         int idx = 0;
         for (int v = 0; v < VERTICLES.length; v++) {
             for (int i = 0; i < requestsPerVerticle; i++) {
                 String result = futures.get(idx++).get();
-                assertTrue(result.startsWith(VERTICLES[v] + ":" + i + ":"),
+                assertTrue(
+                        result.startsWith(VERTICLES[v] + ":" + i + ":"),
                         "Async result should be tagged for " + VERTICLES[v] + " request " + i);
-                assertTrue(result.contains("Hello " + PREFIXES[v] + ":async" + i),
+                assertTrue(
+                        result.contains("Hello " + PREFIXES[v] + ":async" + i),
                         "Async result for " + VERTICLES[v] + " should contain correct greeting");
             }
         }
@@ -679,9 +720,11 @@ public class ParallelVerticleRestTest {
                     startLatch.await();
                     String thread = Thread.currentThread().getName();
                     long start = System.currentTimeMillis();
-                    System.out.println("[" + Instant.now() + "] [" + thread + "] → identical GET " + VERTICLES[verticleIdx] + " #" + reqNum);
+                    System.out.println("[" + Instant.now() + "] [" + thread + "] → identical GET "
+                            + VERTICLES[verticleIdx] + " #" + reqNum);
 
-                    HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+                    HttpResponse<String> response = client.send(
+                            HttpRequest.newBuilder()
                                     .GET()
                                     .uri(new URI(BASE + "/" + VERTICLES[verticleIdx] + "/object/sameUser"))
                                     .setHeader("Accept", "application/json")
@@ -692,7 +735,8 @@ public class ParallelVerticleRestTest {
                     long end = System.currentTimeMillis();
                     System.out.println("[" + Instant.now() + "] [" + thread + "] ← identical " + VERTICLES[verticleIdx]
                             + " #" + reqNum + " → " + response.statusCode() + " in " + (end - start) + "ms");
-                    timings.add(new RequestTiming(VERTICLES[verticleIdx] + " #" + reqNum, thread, start, end, response.statusCode()));
+                    timings.add(new RequestTiming(
+                            VERTICLES[verticleIdx] + " #" + reqNum, thread, start, end, response.statusCode()));
 
                     return VERTICLES[verticleIdx] + ":" + response.statusCode() + ":" + response.body();
                 }));
@@ -707,7 +751,8 @@ public class ParallelVerticleRestTest {
             for (int i = 0; i < requestsPerVerticle; i++) {
                 String result = futures.get(idx++).get(15, TimeUnit.SECONDS);
                 assertTrue(result.contains(":200:"), "Should return 200 for " + VERTICLES[v]);
-                assertTrue(result.contains(expectedBody),
+                assertTrue(
+                        result.contains(expectedBody),
                         "Should return correct body for " + VERTICLES[v] + " but got: " + result);
                 successCount.incrementAndGet();
             }
@@ -719,4 +764,3 @@ public class ParallelVerticleRestTest {
         logTimingsAndAssertParallel("testIdenticalRequestsPerVerticle", new ArrayList<>(timings));
     }
 }
-

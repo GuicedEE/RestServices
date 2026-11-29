@@ -39,7 +39,8 @@ public class CallScopeIntegrationTest {
 
     @Test
     void restEndpoint_hasActiveCallScope() throws Exception {
-        HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+        HttpResponse<String> response = client.send(
+                HttpRequest.newBuilder()
                         .GET()
                         .uri(new URI("http://localhost:8080/rest/callscope/check"))
                         .timeout(Duration.of(5, ChronoUnit.SECONDS))
@@ -55,7 +56,8 @@ public class CallScopeIntegrationTest {
 
     @Test
     void restEndpoint_sourceIsRest() throws Exception {
-        HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+        HttpResponse<String> response = client.send(
+                HttpRequest.newBuilder()
                         .GET()
                         .uri(new URI("http://localhost:8080/rest/callscope/source"))
                         .timeout(Duration.of(5, ChronoUnit.SECONDS))
@@ -72,7 +74,8 @@ public class CallScopeIntegrationTest {
     void multipleRequests_eachGetsFreshScope() throws Exception {
         // Make multiple requests and verify each gets a proper scope
         for (int i = 0; i < 5; i++) {
-            HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+            HttpResponse<String> response = client.send(
+                    HttpRequest.newBuilder()
                             .GET()
                             .uri(new URI("http://localhost:8080/rest/callscope/check"))
                             .timeout(Duration.of(5, ChronoUnit.SECONDS))
@@ -81,9 +84,8 @@ public class CallScopeIntegrationTest {
 
             assertEquals(200, response.statusCode(), "Request " + i + " should succeed");
             String body = response.body().replace("\"", "");
-            assertTrue(body.contains("scopeActive=true"),
-                    "Request " + i + ": Call scope should be active, got: " + body);
+            assertTrue(
+                    body.contains("scopeActive=true"), "Request " + i + ": Call scope should be active, got: " + body);
         }
     }
 }
-

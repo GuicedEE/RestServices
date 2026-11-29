@@ -20,33 +20,29 @@ import jakarta.ws.rs.core.MediaType;
 @ApplicationPath("rest")
 @Path("numbered")
 @Produces(MediaType.APPLICATION_JSON)
-public class NumberedFieldResource
-{
+public class NumberedFieldResource {
     /**
      * Nested DTO mirroring {@code MaterialDTO}.
      */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY, getterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
-    public static class MaterialDTO
-    {
+    @JsonAutoDetect(
+            fieldVisibility = JsonAutoDetect.Visibility.ANY,
+            getterVisibility = JsonAutoDetect.Visibility.NONE,
+            setterVisibility = JsonAutoDetect.Visibility.NONE)
+    public static class MaterialDTO {
         private String url;
 
-        public MaterialDTO()
-        {
-        }
+        public MaterialDTO() {}
 
-        public MaterialDTO(String url)
-        {
+        public MaterialDTO(String url) {
             this.url = url;
         }
 
-        public String getUrl()
-        {
+        public String getUrl() {
             return url;
         }
 
-        public void setUrl(String url)
-        {
+        public void setUrl(String url) {
             this.url = url;
         }
     }
@@ -55,21 +51,38 @@ public class NumberedFieldResource
      * DTO with digit-suffixed fields, mirroring the reported shape.
      */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY, getterVisibility = JsonAutoDetect.Visibility.NONE, setterVisibility = JsonAutoDetect.Visibility.NONE)
-    public static class GalleryDTO
-    {
+    @JsonAutoDetect(
+            fieldVisibility = JsonAutoDetect.Visibility.ANY,
+            getterVisibility = JsonAutoDetect.Visibility.NONE,
+            setterVisibility = JsonAutoDetect.Visibility.NONE)
+    public static class GalleryDTO {
         private MaterialDTO image1;
         private MaterialDTO image2;
         private MaterialDTO image3;
 
-        public MaterialDTO getImage1() { return image1; }
-        public void setImage1(MaterialDTO image1) { this.image1 = image1; }
+        public MaterialDTO getImage1() {
+            return image1;
+        }
 
-        public MaterialDTO getImage2() { return image2; }
-        public void setImage2(MaterialDTO image2) { this.image2 = image2; }
+        public void setImage1(MaterialDTO image1) {
+            this.image1 = image1;
+        }
 
-        public MaterialDTO getImage3() { return image3; }
-        public void setImage3(MaterialDTO image3) { this.image3 = image3; }
+        public MaterialDTO getImage2() {
+            return image2;
+        }
+
+        public void setImage2(MaterialDTO image2) {
+            this.image2 = image2;
+        }
+
+        public MaterialDTO getImage3() {
+            return image3;
+        }
+
+        public void setImage3(MaterialDTO image3) {
+            this.image3 = image3;
+        }
     }
 
     /**
@@ -77,8 +90,7 @@ public class NumberedFieldResource
      */
     @GET
     @Path("gallery")
-    public GalleryDTO gallery()
-    {
+    public GalleryDTO gallery() {
         GalleryDTO gallery = new GalleryDTO();
         gallery.setImage1(new MaterialDTO("a.png"));
         gallery.setImage2(new MaterialDTO("b.png"));
@@ -92,11 +104,9 @@ public class NumberedFieldResource
      */
     @GET
     @Path("gallery-partial")
-    public GalleryDTO galleryPartial()
-    {
+    public GalleryDTO galleryPartial() {
         GalleryDTO gallery = new GalleryDTO();
         gallery.setImage1(new MaterialDTO("a.png"));
         return gallery;
     }
 }
-

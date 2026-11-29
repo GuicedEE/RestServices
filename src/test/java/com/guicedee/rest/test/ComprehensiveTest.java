@@ -48,7 +48,8 @@ public class ComprehensiveTest {
     void testHelloEndpoint() throws Exception {
         // Test the hello endpoint
         System.out.println("Testing hello endpoint...");
-        HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+        HttpResponse<String> response = client.send(
+                HttpRequest.newBuilder()
                         .GET()
                         .uri(new URI("http://localhost:8080/rest/hello/world"))
                         .setHeader("Accept", "application/json")
@@ -66,7 +67,8 @@ public class ComprehensiveTest {
     void testHelloObjectEndpoint() throws Exception {
         // Test the helloObject endpoint
         System.out.println("Testing helloObject endpoint...");
-        HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+        HttpResponse<String> response = client.send(
+                HttpRequest.newBuilder()
                         .GET()
                         .uri(new URI("http://localhost:8080/rest/hello/helloObject/world"))
                         .timeout(Duration.of(5, ChronoUnit.SECONDS))
@@ -84,7 +86,8 @@ public class ComprehensiveTest {
         // Test the POST helloObject endpoint with a JSON request body
         System.out.println("Testing POST helloObject endpoint...");
         String requestBody = "{\"name\":\"FromBody\"}";
-        HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+        HttpResponse<String> response = client.send(
+                HttpRequest.newBuilder()
                         .POST(HttpRequest.BodyPublishers.ofString(requestBody))
                         .uri(new URI("http://localhost:8080/rest/hello/helloObject/PathName"))
                         .setHeader("Accept", "application/json")
@@ -104,7 +107,8 @@ public class ComprehensiveTest {
         // Test the PUT helloObject endpoint with a JSON request body
         System.out.println("Testing PUT helloObject endpoint...");
         String requestBody = "{\"name\":\"FromBody\"}";
-        HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+        HttpResponse<String> response = client.send(
+                HttpRequest.newBuilder()
                         .PUT(HttpRequest.BodyPublishers.ofString(requestBody))
                         .uri(new URI("http://localhost:8080/rest/hello/helloObject/PathName"))
                         .setHeader("Accept", "application/json")
@@ -124,7 +128,8 @@ public class ComprehensiveTest {
         // Test the POST helloObject endpoint with an empty name in the body
         System.out.println("Testing POST helloObject endpoint with empty body name...");
         String requestBody = "{\"name\":\"\"}";
-        HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+        HttpResponse<String> response = client.send(
+                HttpRequest.newBuilder()
                         .POST(HttpRequest.BodyPublishers.ofString(requestBody))
                         .uri(new URI("http://localhost:8080/rest/hello/helloObject/OnlyPath"))
                         .setHeader("Accept", "application/json")
@@ -133,7 +138,8 @@ public class ComprehensiveTest {
                         .build(),
                 HttpResponse.BodyHandlers.ofString());
 
-        System.out.println("POST HelloObject (empty name) response: " + response.statusCode() + " - " + response.body());
+        System.out.println(
+                "POST HelloObject (empty name) response: " + response.statusCode() + " - " + response.body());
         assertEquals(200, response.statusCode());
         assertEquals("{\"name\":\"OnlyPath\"}", response.body());
     }
@@ -143,7 +149,8 @@ public class ComprehensiveTest {
         // Test the POST helloObject endpoint without Content-Type header - should fail
         System.out.println("Testing POST helloObject endpoint without Content-Type...");
         String requestBody = "{\"name\":\"FromBody\"}";
-        HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+        HttpResponse<String> response = client.send(
+                HttpRequest.newBuilder()
                         .POST(HttpRequest.BodyPublishers.ofString(requestBody))
                         .uri(new URI("http://localhost:8080/rest/hello/helloObject/PathName"))
                         .setHeader("Accept", "application/json")
@@ -151,7 +158,8 @@ public class ComprehensiveTest {
                         .build(),
                 HttpResponse.BodyHandlers.ofString());
 
-        System.out.println("POST HelloObject (no content-type) response: " + response.statusCode() + " - " + response.body());
+        System.out.println(
+                "POST HelloObject (no content-type) response: " + response.statusCode() + " - " + response.body());
         // Without Content-Type, the server may reject or not parse the body correctly
         // We just verify the server responds (doesn't crash)
         System.out.println("Server responded with status: " + response.statusCode());
@@ -161,8 +169,10 @@ public class ComprehensiveTest {
     void testComplexPostEndpoint() throws Exception {
         // Test the POST complex endpoint with an inner static class DTO containing maps
         System.out.println("Testing POST complex endpoint with inner static DTO...");
-        String requestBody = "{\"type\":\"Invoice\",\"classification\":\"Finance\",\"metadata\":{\"key1\":\"val1\",\"key2\":\"val2\"}}";
-        HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+        String requestBody =
+                "{\"type\":\"Invoice\",\"classification\":\"Finance\",\"metadata\":{\"key1\":\"val1\",\"key2\":\"val2\"}}";
+        HttpResponse<String> response = client.send(
+                HttpRequest.newBuilder()
                         .POST(HttpRequest.BodyPublishers.ofString(requestBody))
                         .uri(new URI("http://localhost:8080/rest/hello/complex/TestName"))
                         .setHeader("Accept", "application/json")
@@ -182,7 +192,8 @@ public class ComprehensiveTest {
         // Test the complex endpoint with no metadata map in the body
         System.out.println("Testing POST complex endpoint without metadata...");
         String requestBody = "{\"type\":\"Order\",\"classification\":\"Sales\"}";
-        HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+        HttpResponse<String> response = client.send(
+                HttpRequest.newBuilder()
                         .POST(HttpRequest.BodyPublishers.ofString(requestBody))
                         .uri(new URI("http://localhost:8080/rest/hello/complex/NoMeta"))
                         .setHeader("Accept", "application/json")
@@ -200,7 +211,8 @@ public class ComprehensiveTest {
     void testNonExistentEndpoint() throws Exception {
         // Test a non-existent endpoint
         System.out.println("Testing non-existent endpoint...");
-        HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+        HttpResponse<String> response = client.send(
+                HttpRequest.newBuilder()
                         .GET()
                         .uri(new URI("http://localhost:8080/rest/nonexistent"))
                         .timeout(Duration.of(5, ChronoUnit.SECONDS))

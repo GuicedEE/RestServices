@@ -9,13 +9,11 @@ import com.guicedee.rest.pathing.OperationRegistry;
  * <p>Used by {@link OperationRegistry}
  * to obtain resource instances that can participate in dependency injection.</p>
  */
-public class GuiceRestInjectionProvider
-{
+public class GuiceRestInjectionProvider {
     /**
      * Creates a new injection provider.
      */
-    public GuiceRestInjectionProvider() {
-    }
+    public GuiceRestInjectionProvider() {}
 
     /**
      * Gets an instance of a class from the Guice context.

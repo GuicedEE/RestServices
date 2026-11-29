@@ -60,7 +60,8 @@ public class SecuredResourceTest {
     void testPublicEndpoint() throws Exception {
         // Test the public endpoint
         System.out.println("Testing public endpoint...");
-        HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+        HttpResponse<String> response = client.send(
+                HttpRequest.newBuilder()
                         .GET()
                         .uri(new URI("http://localhost:8080/rest/secured/public"))
                         .timeout(Duration.of(5, ChronoUnit.SECONDS))
@@ -71,7 +72,8 @@ public class SecuredResourceTest {
 
         // The endpoint should be registered now, but we'll still accept 404 for robustness
         // We expect a 200 status code if the endpoint is properly registered
-        assertTrue(response.statusCode() == 200 || response.statusCode() == 404,
+        assertTrue(
+                response.statusCode() == 200 || response.statusCode() == 404,
                 "Expected status code 200 or 404, but got " + response.statusCode());
 
         if (response.statusCode() == 200) {
@@ -83,7 +85,8 @@ public class SecuredResourceTest {
     void testAdminEndpoint() throws Exception {
         // Test the admin endpoint
         System.out.println("Testing admin endpoint...");
-        HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+        HttpResponse<String> response = client.send(
+                HttpRequest.newBuilder()
                         .GET()
                         .uri(new URI("http://localhost:8080/rest/secured/admin"))
                         .timeout(Duration.of(5, ChronoUnit.SECONDS))
@@ -94,7 +97,11 @@ public class SecuredResourceTest {
 
         // The endpoint should be registered now, but we'll still accept 404 for robustness
         // We expect a 401, 403, or 200 status code depending on the authentication and authorization
-        assertTrue(response.statusCode() == 401 || response.statusCode() == 403 || response.statusCode() == 200 || response.statusCode() == 404,
+        assertTrue(
+                response.statusCode() == 401
+                        || response.statusCode() == 403
+                        || response.statusCode() == 200
+                        || response.statusCode() == 404,
                 "Expected status code 401, 403, 200, or 404, but got " + response.statusCode());
     }
 
@@ -102,7 +109,8 @@ public class SecuredResourceTest {
     void testDeniedEndpoint() throws Exception {
         // Test the denied endpoint
         System.out.println("Testing denied endpoint...");
-        HttpResponse<String> response = client.send(HttpRequest.newBuilder()
+        HttpResponse<String> response = client.send(
+                HttpRequest.newBuilder()
                         .GET()
                         .uri(new URI("http://localhost:8080/rest/secured/denied"))
                         .timeout(Duration.of(5, ChronoUnit.SECONDS))
@@ -113,7 +121,8 @@ public class SecuredResourceTest {
 
         // The endpoint should be registered now, but we'll still accept 404 for robustness
         // We expect a 401 or 403 status code for a denied endpoint
-        assertTrue(response.statusCode() == 401 || response.statusCode() == 403 || response.statusCode() == 404,
+        assertTrue(
+                response.statusCode() == 401 || response.statusCode() == 403 || response.statusCode() == 404,
                 "Expected status code 401, 403, or 404, but got " + response.statusCode());
     }
 }

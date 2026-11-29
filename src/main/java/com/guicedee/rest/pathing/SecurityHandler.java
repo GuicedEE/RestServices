@@ -49,7 +49,8 @@ public class SecurityHandler {
      * populates claims rather than (or in addition to) Vert.x {@link Authorizations}. Checked as a
      * fallback after the authoritative {@link Authorizations} verification.
      */
-    private static final List<String> ROLE_CLAIM_KEYS = List.of("roles", "groups", "role", "authorities", "permissions");
+    private static final List<String> ROLE_CLAIM_KEYS =
+            List.of("roles", "groups", "role", "authorities", "permissions");
 
     /**
      * Sets the default authentication handler used when a resource requires authentication.
@@ -169,9 +170,9 @@ public class SecurityHandler {
 
         // Otherwise, return null and let the caller handle authentication
         if (missingAuthHandlerLogged.compareAndSet(false, true)) {
-            logger.warn("No default authentication handler set. Secured endpoints will be handled manually " +
-                    "(unauthenticated requests are rejected with 401). Call " +
-                    "SecurityHandler.setDefaultAuthenticationHandler(...) to wire one.");
+            logger.warn("No default authentication handler set. Secured endpoints will be handled manually "
+                    + "(unauthenticated requests are rejected with 401). Call "
+                    + "SecurityHandler.setDefaultAuthenticationHandler(...) to wire one.");
         }
         return null;
     }
@@ -214,8 +215,9 @@ public class SecurityHandler {
 
         // Otherwise, return null and let the caller handle authorization
         if (missingAuthzProviderLogged.compareAndSet(false, true)) {
-            logger.warn("No default authorization provider set. Role checks will be handled manually " +
-                    "via SecurityHandler.isAuthorized(). Call SecurityHandler.setDefaultAuthorizationProvider(...) to wire one.");
+            logger.warn(
+                    "No default authorization provider set. Role checks will be handled manually "
+                            + "via SecurityHandler.isAuthorized(). Call SecurityHandler.setDefaultAuthorizationProvider(...) to wire one.");
         }
         return null;
     }

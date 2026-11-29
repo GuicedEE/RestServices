@@ -40,20 +40,19 @@ public class ResponseReturnResource {
     @GET
     @Path("uni")
     public Uni<Response> uniResponse() {
-        return Uni.createFrom().item(
-                Response.ok(new ReturnableObject().setName("uni-response")).build()
-        );
+        return Uni.createFrom()
+                .item(Response.ok(new ReturnableObject().setName("uni-response"))
+                        .build());
     }
 
     @GET
     @Path("uni-status")
     public Uni<Response> uniResponseWithStatus() {
-        return Uni.createFrom().item(
-                Response.status(202)
+        return Uni.createFrom()
+                .item(Response.status(202)
                         .entity(new ReturnableObject().setName("accepted"))
                         .type(MediaType.APPLICATION_JSON)
-                        .build()
-        );
+                        .build());
     }
 
     @GET
@@ -73,11 +72,9 @@ public class ResponseReturnResource {
     @GET
     @Path("uni-header")
     public Uni<Response> uniResponseWithCustomHeader() {
-        return Uni.createFrom().item(
-                Response.ok(new ReturnableObject().setName("uni-with-header"))
+        return Uni.createFrom()
+                .item(Response.ok(new ReturnableObject().setName("uni-with-header"))
                         .header("X-Custom-Header", "uni-test-value")
-                        .build()
-        );
+                        .build());
     }
 }
-

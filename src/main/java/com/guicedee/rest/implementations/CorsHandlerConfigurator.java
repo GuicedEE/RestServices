@@ -51,7 +51,8 @@ public class CorsHandlerConfigurator {
 
         // If no CORS annotations were found, check if CORS is enabled via environment variables
         if (corsAnnotations.isEmpty()) {
-            boolean corsEnabled = Boolean.parseBoolean(Environment.getSystemPropertyOrEnvironment("REST_CORS_ENABLED", "false"));
+            boolean corsEnabled =
+                    Boolean.parseBoolean(Environment.getSystemPropertyOrEnvironment("REST_CORS_ENABLED", "false"));
             if (!corsEnabled) {
                 log.debug("CORS is disabled (no annotations found and not enabled via environment)");
                 return;
@@ -232,8 +233,8 @@ public class CorsHandlerConfigurator {
      */
     private static boolean isCorsEnabled(Cors corsAnnotation) {
         if (corsAnnotation != null) {
-            return Boolean.parseBoolean(Environment.getSystemPropertyOrEnvironment("REST_CORS_ENABLED", 
-                    String.valueOf(corsAnnotation.enabled())));
+            return Boolean.parseBoolean(Environment.getSystemPropertyOrEnvironment(
+                    "REST_CORS_ENABLED", String.valueOf(corsAnnotation.enabled())));
         }
         return Boolean.parseBoolean(Environment.getSystemPropertyOrEnvironment("REST_CORS_ENABLED", "false"));
     }
@@ -247,15 +248,13 @@ public class CorsHandlerConfigurator {
     private static Set<String> getAllowedOrigins(Cors corsAnnotation) {
         String originsStr;
         if (corsAnnotation != null) {
-            originsStr = Environment.getSystemPropertyOrEnvironment("REST_CORS_ALLOWED_ORIGINS", 
-                    ",", corsAnnotation.allowedOrigins());
+            originsStr = Environment.getSystemPropertyOrEnvironment(
+                    "REST_CORS_ALLOWED_ORIGINS", ",", corsAnnotation.allowedOrigins());
         } else {
             originsStr = Environment.getSystemPropertyOrEnvironment("REST_CORS_ALLOWED_ORIGINS", "*");
         }
 
-        return Arrays.stream(originsStr.split(","))
-                .map(String::trim)
-                .collect(Collectors.toSet());
+        return Arrays.stream(originsStr.split(",")).map(String::trim).collect(Collectors.toSet());
     }
 
     /**
@@ -267,11 +266,11 @@ public class CorsHandlerConfigurator {
     private static Set<HttpMethod> getAllowedMethods(Cors corsAnnotation) {
         String methodsStr;
         if (corsAnnotation != null) {
-            methodsStr = Environment.getSystemPropertyOrEnvironment("REST_CORS_ALLOWED_METHODS", 
-                    ",", corsAnnotation.allowedMethods());
+            methodsStr = Environment.getSystemPropertyOrEnvironment(
+                    "REST_CORS_ALLOWED_METHODS", ",", corsAnnotation.allowedMethods());
         } else {
-            methodsStr = Environment.getSystemPropertyOrEnvironment("REST_CORS_ALLOWED_METHODS", 
-                    "GET,POST,PUT,DELETE,PATCH,OPTIONS");
+            methodsStr = Environment.getSystemPropertyOrEnvironment(
+                    "REST_CORS_ALLOWED_METHODS", "GET,POST,PUT,DELETE,PATCH,OPTIONS");
         }
 
         Set<HttpMethod> methods = new HashSet<>();
@@ -294,16 +293,15 @@ public class CorsHandlerConfigurator {
     private static Set<String> getAllowedHeaders(Cors corsAnnotation) {
         String headersStr;
         if (corsAnnotation != null) {
-            headersStr = Environment.getSystemPropertyOrEnvironment("REST_CORS_ALLOWED_HEADERS", 
-                    ",", corsAnnotation.allowedHeaders());
+            headersStr = Environment.getSystemPropertyOrEnvironment(
+                    "REST_CORS_ALLOWED_HEADERS", ",", corsAnnotation.allowedHeaders());
         } else {
-            headersStr = Environment.getSystemPropertyOrEnvironment("REST_CORS_ALLOWED_HEADERS", 
+            headersStr = Environment.getSystemPropertyOrEnvironment(
+                    "REST_CORS_ALLOWED_HEADERS",
                     "x-requested-with,Access-Control-Allow-Origin,origin,Content-Type,accept,Authorization");
         }
 
-        return Arrays.stream(headersStr.split(","))
-                .map(String::trim)
-                .collect(Collectors.toSet());
+        return Arrays.stream(headersStr.split(",")).map(String::trim).collect(Collectors.toSet());
     }
 
     /**
@@ -314,8 +312,8 @@ public class CorsHandlerConfigurator {
      */
     private static boolean getAllowCredentials(Cors corsAnnotation) {
         if (corsAnnotation != null) {
-            return Boolean.parseBoolean(Environment.getSystemPropertyOrEnvironment("REST_CORS_ALLOW_CREDENTIALS", 
-                    String.valueOf(corsAnnotation.allowCredentials())));
+            return Boolean.parseBoolean(Environment.getSystemPropertyOrEnvironment(
+                    "REST_CORS_ALLOW_CREDENTIALS", String.valueOf(corsAnnotation.allowCredentials())));
         }
         return Boolean.parseBoolean(Environment.getSystemPropertyOrEnvironment("REST_CORS_ALLOW_CREDENTIALS", "true"));
     }
@@ -328,8 +326,8 @@ public class CorsHandlerConfigurator {
      */
     private static int getMaxAgeSeconds(Cors corsAnnotation) {
         if (corsAnnotation != null) {
-            return Integer.parseInt(Environment.getSystemPropertyOrEnvironment("REST_CORS_MAX_AGE", 
-                    String.valueOf(corsAnnotation.maxAgeSeconds())));
+            return Integer.parseInt(Environment.getSystemPropertyOrEnvironment(
+                    "REST_CORS_MAX_AGE", String.valueOf(corsAnnotation.maxAgeSeconds())));
         }
         return Integer.parseInt(Environment.getSystemPropertyOrEnvironment("REST_CORS_MAX_AGE", "3600"));
     }

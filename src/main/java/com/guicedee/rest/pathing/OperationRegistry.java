@@ -94,7 +94,9 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
             // /buckets wins over /{resource} before any path-parameter conversion occurs.
             List<Method> methods = resourceInfo.getResourceMethods().stream()
                     .sorted(Comparator.comparingInt((Method method) -> PathHandler.getFullPath(resourceClass, method)
-                            .replaceAll("\\{[^}]+\\}", "").length()).reversed()
+                                    .replaceAll("\\{[^}]+\\}", "")
+                                    .length())
+                            .reversed()
                             .thenComparing(Method::toGenericString))
                     .toList();
             for (Method method : methods) {
@@ -133,8 +135,12 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
                 return;
             }
 
-            logger.trace("📡 Registering REST route: {} {} -> {}.{}()",
-                    httpMethod, fullPath, resourceInfo.getResourceClass().getSimpleName(), method.getName());
+            logger.trace(
+                    "📡 Registering REST route: {} {} -> {}.{}()",
+                    httpMethod,
+                    fullPath,
+                    resourceInfo.getResourceClass().getSimpleName(),
+                    method.getName());
 
             // Add to the set of registered routes
             registeredRoutes.add(routeKey);
@@ -181,17 +187,30 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
      * @param resourceInfo The resource metadata
      * @param method       The resource method to invoke
      */
-    private void handleRequest(RoutingContext context, JakartaWsScanner.ResourceInfo resourceInfo, Method method,
-                               ConsumedMediaTypes consumedMediaTypes) {
+    private void handleRequest(
+            RoutingContext context,
+            JakartaWsScanner.ResourceInfo resourceInfo,
+            Method method,
+            ConsumedMediaTypes consumedMediaTypes) {
         long startTime = System.currentTimeMillis();
-        var span = GuicedTelemetry.startServerSpan(context.request().method().name(), context.request().path(), context.request().headers());
-        logger.trace("Handling request: {} {}", context.request().method(), context.request().path());
+        var span = GuicedTelemetry.startServerSpan(
+                context.request().method().name(),
+                context.request().path(),
+                context.request().headers());
+        logger.trace(
+                "Handling request: {} {}",
+                context.request().method(),
+                context.request().path());
 
         context.response().endHandler(v -> {
             long duration = System.currentTimeMillis() - startTime;
             span.setAttribute("http.response.status_code", context.response().getStatusCode());
             GuicedTelemetry.end(span, null);
-            logger.trace("Finished response for {} {} in {}ms", context.request().method(), context.request().path(), duration);
+            logger.trace(
+                    "Finished response for {} {} in {}ms",
+                    context.request().method(),
+                    context.request().path(),
+                    duration);
         });
 
         // Check authentication and authorization
@@ -215,52 +234,57 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
 
         vertx.runOnContext(v -> {
             try (var ignored = GuicedTelemetry.makeCurrent(span)) {
-            CallScoper callScoper = null;
-            boolean started = false;
-            try {
-                callScoper = IGuiceContext.get(CallScoper.class);
-                if (!callScoper.isStartedScope()) {
-                    callScoper.enter();
-                    started = true;
+                CallScoper callScoper = null;
+                boolean started = false;
+                try {
+                    callScoper = IGuiceContext.get(CallScoper.class);
+                    if (!callScoper.isStartedScope()) {
+                        callScoper.enter();
+                        started = true;
+                    }
+
+                    CallScopeProperties props = IGuiceContext.get(CallScopeProperties.class);
+                    if (props.getSource() == null || props.getSource() == CallScopeSource.Unknown) {
+                        props.setSource(CallScopeSource.Rest);
+                    }
+                    props.getProperties().put("RoutingContext", context);
+                    props.getProperties().put("HttpServerRequest", context.request());
+                    props.getProperties().put("HttpServerResponse", context.response());
+
+                    logger.trace(
+                            "Executing method: {} on class: {}",
+                            method.getName(),
+                            resourceInfo.getResourceClass().getName());
+
+                    // Extract parameters
+                    logger.trace("Extracting parameters for method: {}", method.getName());
+                    Object[] parameters = ParameterExtractor.extractParameters(method, context);
+
+                    // Get resource instance
+                    Object instance = resourceInfo.getResourceInstance();
+                    logger.trace(
+                            "Resource instance: {}",
+                            instance != null ? instance.getClass().getName() : "null");
+
+                    // Invoke the method
+                    logger.trace("Invoking method: {}", method.getName());
+                    Object result = method.invoke(instance, parameters);
+                    logger.trace("Method execution completed, result: {}", result);
+
+                    // Process the response
+                    logger.trace("Processing response");
+                    if (result instanceof io.smallrye.mutiny.Uni<?> uni) {
+                        result = GuicedTelemetry.withSpan(span, uni);
+                    }
+                    ResponseHandler.processResponse(context, result, method);
+                } catch (Throwable e) {
+                    logger.error("Error handling request", e);
+                    ResponseHandler.handleException(context, e);
+                } finally {
+                    if (started && callScoper != null) {
+                        callScoper.exit();
+                    }
                 }
-
-                CallScopeProperties props = IGuiceContext.get(CallScopeProperties.class);
-                if (props.getSource() == null || props.getSource() == CallScopeSource.Unknown) {
-                    props.setSource(CallScopeSource.Rest);
-                }
-                props.getProperties().put("RoutingContext", context);
-                props.getProperties().put("HttpServerRequest", context.request());
-                props.getProperties().put("HttpServerResponse", context.response());
-
-                logger.trace("Executing method: {} on class: {}", method.getName(), resourceInfo.getResourceClass().getName());
-
-                // Extract parameters
-                logger.trace("Extracting parameters for method: {}", method.getName());
-                Object[] parameters = ParameterExtractor.extractParameters(method, context);
-
-                // Get resource instance
-                Object instance = resourceInfo.getResourceInstance();
-                logger.trace("Resource instance: {}", instance != null ? instance.getClass().getName() : "null");
-
-                // Invoke the method
-                logger.trace("Invoking method: {}", method.getName());
-                Object result = method.invoke(instance, parameters);
-                logger.trace("Method execution completed, result: {}", result);
-
-                // Process the response
-                logger.trace("Processing response");
-                if (result instanceof io.smallrye.mutiny.Uni<?> uni) {
-                    result = GuicedTelemetry.withSpan(span, uni);
-                }
-                ResponseHandler.processResponse(context, result, method);
-            } catch (Throwable e) {
-                logger.error("Error handling request", e);
-                ResponseHandler.handleException(context, e);
-            } finally {
-                if (started && callScoper != null) {
-                    callScoper.exit();
-                }
-            }
             }
         });
     }

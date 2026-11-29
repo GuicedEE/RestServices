@@ -36,9 +36,7 @@ public class SimpleRouterTest {
         // Add a simple route
         router.get("/test").handler(ctx -> {
             System.out.println("Test route accessed");
-            ctx.response()
-                    .putHeader("content-type", "text/plain")
-                    .end("Test route works!");
+            ctx.response().putHeader("content-type", "text/plain").end("Test route works!");
         });
 
         // Create HTTP server
@@ -54,7 +52,6 @@ public class SimpleRouterTest {
                     System.out.println("Server started on port 8081");
                     latch.countDown();
 
-
                     // Create HTTP client
                     HttpClient client = HttpClient.newBuilder()
                             .connectTimeout(Duration.of(5, ChronoUnit.SECONDS))
@@ -64,7 +61,8 @@ public class SimpleRouterTest {
                     System.out.println("Testing route...");
                     HttpResponse<String> response = null;
                     try {
-                        response = client.send(HttpRequest.newBuilder()
+                        response = client.send(
+                                HttpRequest.newBuilder()
                                         .GET()
                                         .uri(new URI("http://localhost:8081/test"))
                                         .timeout(Duration.of(5, ChronoUnit.SECONDS))
@@ -82,19 +80,16 @@ public class SimpleRouterTest {
                     assertEquals(200, response.statusCode());
                     assertEquals("Test route works!", response.body());
 
-
                     // Clean up
                     server.close();
                     vertx.close();
-
                 })
                 .onFailure(cause -> {
                     System.err.println("Failed to start server: " + cause.getMessage());
                 });
 
         // Wait for server to start
-        //latch.await(5, TimeUnit.SECONDS);
-
+        // latch.await(5, TimeUnit.SECONDS);
 
     }
 }

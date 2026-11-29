@@ -56,7 +56,7 @@ public class JakartaWsScanner {
     }
 
     /**
-     * Finds resource classes annotated with {@link ApplicationPath} or {@link Path}, 
+     * Finds resource classes annotated with {@link ApplicationPath} or {@link Path},
      * optionally filtered by package.
      *
      * @param scanResult The ClassGraph scan result
@@ -74,22 +74,30 @@ public class JakartaWsScanner {
         // Filter and add to combined list
         for (ClassInfo classInfo : applicationPathClasses) {
             if (matchesPackage(classInfo.getPackageName(), packageFilter)) {
-                if (!classInfo.isAbstract() && !classInfo.isInterface() && !classInfo.isNestedClass() && !classInfo.isStatic()) {
+                if (!classInfo.isAbstract()
+                        && !classInfo.isInterface()
+                        && !classInfo.isNestedClass()
+                        && !classInfo.isStatic()) {
                     try {
                         resourceClasses.add(ClassLoading.loadClass(classInfo));
-                    } catch (Exception ignored) {}
+                    } catch (Exception ignored) {
+                    }
                 }
             }
         }
         for (ClassInfo classInfo : pathClasses) {
             if (matchesPackage(classInfo.getPackageName(), packageFilter)) {
-                if (!classInfo.isAbstract() && !classInfo.isInterface() && !classInfo.isNestedClass() && !classInfo.isStatic()) {
+                if (!classInfo.isAbstract()
+                        && !classInfo.isInterface()
+                        && !classInfo.isNestedClass()
+                        && !classInfo.isStatic()) {
                     try {
                         Class<?> resourceClass = ClassLoading.loadClass(classInfo);
                         if (!resourceClasses.contains(resourceClass)) {
                             resourceClasses.add(resourceClass);
                         }
-                    } catch (Exception ignored) {}
+                    } catch (Exception ignored) {
+                    }
                 }
             }
         }
@@ -129,8 +137,7 @@ public class JakartaWsScanner {
         // Use GuiceRestInjectionProvider to get an instance of the resource class
         try {
             return GuiceRestInjectionProvider.getInstance(resourceClass);
-        }catch (Throwable T)
-        {
+        } catch (Throwable T) {
             log.error("Failed to create resource instance for class: " + resourceClass.getName(), T);
             return null;
         }

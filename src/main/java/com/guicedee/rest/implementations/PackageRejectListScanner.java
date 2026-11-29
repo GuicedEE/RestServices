@@ -7,16 +7,14 @@ import java.util.Set;
 /**
  * Declares packages that should be excluded from annotation scanning.
  */
-public class PackageRejectListScanner implements IPackageRejectListScanner<PackageRejectListScanner>
-{
+public class PackageRejectListScanner implements IPackageRejectListScanner<PackageRejectListScanner> {
     /**
      * Returns packages to exclude from scanning.
      *
      * @return A set of excluded package prefixes
      */
     @Override
-    public Set<String> exclude()
-    {
+    public Set<String> exclude() {
         return Set.of("io.swagger.v3.rest");
     }
 }

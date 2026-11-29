@@ -89,7 +89,8 @@ public class ResponseReturnTest {
         HttpResponse<String> response = get("/rest/response-test/direct-header");
         assertEquals(200, response.statusCode());
         assertEquals("{\"name\":\"with-header\"}", response.body());
-        assertEquals("test-value", response.headers().firstValue("X-Custom-Header").orElse(null));
+        assertEquals(
+                "test-value", response.headers().firstValue("X-Custom-Header").orElse(null));
     }
 
     @Test
@@ -97,11 +98,14 @@ public class ResponseReturnTest {
         HttpResponse<String> response = get("/rest/response-test/uni-header");
         assertEquals(200, response.statusCode());
         assertEquals("{\"name\":\"uni-with-header\"}", response.body());
-        assertEquals("uni-test-value", response.headers().firstValue("X-Custom-Header").orElse(null));
+        assertEquals(
+                "uni-test-value",
+                response.headers().firstValue("X-Custom-Header").orElse(null));
     }
 
     private HttpResponse<String> get(String path) throws Exception {
-        return client.send(HttpRequest.newBuilder()
+        return client.send(
+                HttpRequest.newBuilder()
                         .GET()
                         .uri(new URI("http://localhost:8080" + path))
                         .timeout(Duration.of(5, ChronoUnit.SECONDS))
@@ -109,4 +113,3 @@ public class ResponseReturnTest {
                 HttpResponse.BodyHandlers.ofString());
     }
 }
-

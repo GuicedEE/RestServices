@@ -32,4 +32,3 @@ public class Verticle3Resource {
         return new ReturnableObject().setName("V3:" + name + ":" + requestObject.getName());
     }
 }
-

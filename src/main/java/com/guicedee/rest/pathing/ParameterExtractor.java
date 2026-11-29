@@ -98,8 +98,9 @@ public class ParameterExtractor {
                 return convertValue(context.request().getHeader(name), parameter.getType());
             } else if (annotation instanceof CookieParam) {
                 String name = ((CookieParam) annotation).value();
-                return context.request().getCookie(name) != null ?
-                        convertValue(context.request().getCookie(name).getValue(), parameter.getType()) : null;
+                return context.request().getCookie(name) != null
+                        ? convertValue(context.request().getCookie(name).getValue(), parameter.getType())
+                        : null;
             } else if (annotation instanceof FormParam) {
                 String name = ((FormParam) annotation).value();
                 return convertValue(context.request().getFormAttribute(name), parameter.getType());
@@ -133,25 +134,35 @@ public class ParameterExtractor {
         // If no annotation is found, try to extract from request body
         // Handle raw byte[] parameters — return the buffer bytes directly
         if (parameter.getType() == byte[].class) {
-            if (context.body() != null && context.body().buffer() != null && context.body().buffer().length() > 0) {
+            if (context.body() != null
+                    && context.body().buffer() != null
+                    && context.body().buffer().length() > 0) {
                 return context.body().buffer().getBytes();
             }
             return null;
         }
 
         String bodyString = null;
-        if (context.body() != null && context.body().buffer() != null && context.body().buffer().length() > 0) {
+        if (context.body() != null
+                && context.body().buffer() != null
+                && context.body().buffer().length() > 0) {
             bodyString = context.body().asString();
         }
         // Fallback: read directly from the raw buffer when asString() returned nothing usable
-        if ((bodyString == null || bodyString.isEmpty()) && context.body() != null && context.body().buffer() != null) {
+        if ((bodyString == null || bodyString.isEmpty())
+                && context.body() != null
+                && context.body().buffer() != null) {
             bodyString = context.body().buffer().toString();
         }
 
         if (bodyString != null && !bodyString.isEmpty()) {
             Class<?> targetType = parameter.getType();
             Type genericType = parameter.getParameterizedType();
-            log.trace("Deserializing request body to type: {} (generic: {}) from body: {}", targetType.getName(), genericType.getTypeName(), bodyString);
+            log.trace(
+                    "Deserializing request body to type: {} (generic: {}) from body: {}",
+                    targetType.getName(),
+                    genericType.getTypeName(),
+                    bodyString);
             // If the target type is String, return as-is
             if (targetType.equals(String.class)) {
                 if (context.parsedHeaders().contentType().value().equalsIgnoreCase("application/json")) {
@@ -169,7 +180,11 @@ public class ParameterExtractor {
                 JavaType javaType = mapper.getTypeFactory().constructType(genericType);
                 return mapper.readValue(bodyString, javaType);
             } catch (Exception e) {
-                log.error("Failed to deserialize request body to type: {} from body: {}", targetType.getName(), bodyString, e);
+                log.error(
+                        "Failed to deserialize request body to type: {} from body: {}",
+                        targetType.getName(),
+                        bodyString,
+                        e);
                 // If ObjectMapper deserialization fails, try simple type conversion as last resort
                 return convertValue(bodyString, targetType);
             }
@@ -226,7 +241,8 @@ public class ParameterExtractor {
         // JAX-RS 3.2 fallback: try static valueOf(String), fromString(String), then String constructor
         try {
             java.lang.reflect.Method valueOf = type.getDeclaredMethod("valueOf", String.class);
-            if (java.lang.reflect.Modifier.isStatic(valueOf.getModifiers()) && type.isAssignableFrom(valueOf.getReturnType())) {
+            if (java.lang.reflect.Modifier.isStatic(valueOf.getModifiers())
+                    && type.isAssignableFrom(valueOf.getReturnType())) {
                 return (T) valueOf.invoke(null, value);
             }
         } catch (NoSuchMethodException ignored) {
@@ -235,7 +251,8 @@ public class ParameterExtractor {
         }
         try {
             java.lang.reflect.Method fromString = type.getDeclaredMethod("fromString", String.class);
-            if (java.lang.reflect.Modifier.isStatic(fromString.getModifiers()) && type.isAssignableFrom(fromString.getReturnType())) {
+            if (java.lang.reflect.Modifier.isStatic(fromString.getModifiers())
+                    && type.isAssignableFrom(fromString.getReturnType())) {
                 return (T) fromString.invoke(null, value);
             }
         } catch (NoSuchMethodException ignored) {

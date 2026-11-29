@@ -20,13 +20,11 @@ import static org.junit.jupiter.api.Assertions.*;
  * REST service serialization path ({@code ResponseHandler} → Guiced Jackson 3 mapper).
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-public class NumberedFieldRestTest
-{
+public class NumberedFieldRestTest {
     private HttpClient client;
 
     @BeforeAll
-    void setUp() throws Exception
-    {
+    void setUp() throws Exception {
         LogUtils.addConsoleLogger();
         IGuiceContext.instance().inject();
         TestServerReady.waitForServer();
@@ -36,8 +34,7 @@ public class NumberedFieldRestTest
     }
 
     @AfterAll
-    void tearDown()
-    {
+    void tearDown() {
         IGuiceContext.get(Vertx.class).close();
     }
 
@@ -45,8 +42,7 @@ public class NumberedFieldRestTest
      * All populated numbered fields must appear in the REST response body.
      */
     @Test
-    void numberedFieldsRenderOnRestService() throws Exception
-    {
+    void numberedFieldsRenderOnRestService() throws Exception {
         HttpResponse<String> response = get("/rest/numbered/gallery");
         assertEquals(200, response.statusCode());
 
@@ -57,8 +53,7 @@ public class NumberedFieldRestTest
                 () -> assertTrue(body.contains("\"image3\""), () -> "image3 missing in REST body: " + body),
                 () -> assertTrue(body.contains("a.png"), () -> "image1 url missing: " + body),
                 () -> assertTrue(body.contains("b.png"), () -> "image2 url missing: " + body),
-                () -> assertTrue(body.contains("c.png"), () -> "image3 url missing: " + body)
-        );
+                () -> assertTrue(body.contains("c.png"), () -> "image3 url missing: " + body));
     }
 
     /**
@@ -66,8 +61,7 @@ public class NumberedFieldRestTest
      * one still renders. This is the expected cause of "missing" fields when values are null.
      */
     @Test
-    void nullNumberedFieldsAreOmittedOnRestService() throws Exception
-    {
+    void nullNumberedFieldsAreOmittedOnRestService() throws Exception {
         HttpResponse<String> response = get("/rest/numbered/gallery-partial");
         assertEquals(200, response.statusCode());
 
@@ -77,9 +71,9 @@ public class NumberedFieldRestTest
         assertFalse(body.contains("\"image3\""), () -> "null image3 should be omitted: " + body);
     }
 
-    private HttpResponse<String> get(String path) throws Exception
-    {
-        return client.send(HttpRequest.newBuilder()
+    private HttpResponse<String> get(String path) throws Exception {
+        return client.send(
+                HttpRequest.newBuilder()
                         .GET()
                         .uri(new URI("http://localhost:8080" + path))
                         .timeout(Duration.of(5, ChronoUnit.SECONDS))
@@ -87,4 +81,3 @@ public class NumberedFieldRestTest
                 HttpResponse.BodyHandlers.ofString());
     }
 }
-

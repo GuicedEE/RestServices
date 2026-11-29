@@ -34,14 +34,7 @@ public @interface Cors {
      *
      * @return Allowed HTTP methods
      */
-    String[] allowedMethods() default {
-            "GET",
-            "POST",
-            "PUT",
-            "DELETE",
-            "PATCH",
-            "OPTIONS"
-    };
+    String[] allowedMethods() default {"GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"};
 
     /**
      * Allowed headers for CORS requests.
@@ -51,12 +44,7 @@ public @interface Cors {
      * @return Allowed header names
      */
     String[] allowedHeaders() default {
-            "x-requested-with",
-            "Access-Control-Allow-Origin",
-            "origin",
-            "Content-Type",
-            "accept",
-            "Authorization"
+        "x-requested-with", "Access-Control-Allow-Origin", "origin", "Content-Type", "accept", "Authorization"
     };
 
     /**
