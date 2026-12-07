@@ -14,10 +14,12 @@ import io.vertx.ext.web.Router;
 import io.vertx.ext.web.RoutingContext;
 import io.vertx.ext.web.handler.AuthenticationHandler;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.core.MediaType;
 
 import java.lang.reflect.Method;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
 
@@ -149,7 +151,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
             if (produces == null) produces = resourceInfo.getResourceClass().getAnnotation(Produces.class);
             if (produces != null) {
                 for (String value : produces.value()) {
-                    for (String mediaType : value.split(",")) route.produces(mediaType.trim());
+                    for (String mediaType : value.split(",")) registerProducedMediaType(route, mediaType.trim());
                 }
             }
 
@@ -170,6 +172,18 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
         } catch (Exception e) {
             logger.error("Error registering resource method: " + method.getName(), e);
         }
+    }
+
+    private static void registerProducedMediaType(Route route, String value) {
+        MediaType mediaType = MediaType.valueOf(value);
+        if (!mediaType.getParameters().containsKey("qs")) {
+            route.produces(value);
+            return;
+        }
+        var parameters = new LinkedHashMap<>(mediaType.getParameters());
+        // qs is a server preference and does not constrain the request or appear in Content-Type.
+        parameters.remove("qs");
+        route.produces(new MediaType(mediaType.getType(), mediaType.getSubtype(), parameters).toString());
     }
 
     /**
