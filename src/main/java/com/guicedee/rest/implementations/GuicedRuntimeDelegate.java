@@ -5,6 +5,9 @@ import jakarta.ws.rs.core.*;
 import jakarta.ws.rs.core.Response.ResponseBuilder;
 import jakarta.ws.rs.core.Variant.VariantListBuilder;
 import jakarta.ws.rs.ext.RuntimeDelegate;
+import org.jboss.resteasy.plugins.delegates.LinkDelegate;
+import org.jboss.resteasy.specimpl.LinkBuilderImpl;
+import org.jboss.resteasy.specimpl.ResteasyUriBuilderImpl;
 
 import java.lang.annotation.Annotation;
 import java.net.URI;
@@ -27,8 +30,7 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
 
     @Override
     public UriBuilder createUriBuilder() {
-        throw new UnsupportedOperationException(
-                "UriBuilder is not supported in Guiced REST — use Vert.x routing directly.");
+        return new ResteasyUriBuilderImpl();
     }
 
     @Override
@@ -54,6 +56,9 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
         if (type == CacheControl.class) {
             return (HeaderDelegate<T>) new CacheControlHeaderDelegate();
         }
+        if (type == Link.class) {
+            return (HeaderDelegate<T>) LinkDelegate.INSTANCE;
+        }
         // Fallback: toString/fromString pass-through
         // NOTE: Do NOT call value.toString() here for types whose toString() delegates back to
         // RuntimeDelegate.createHeaderDelegate (e.g. CacheControl, NewCookie) — that causes
@@ -73,7 +78,7 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
 
     @Override
     public Link.Builder createLinkBuilder() {
-        throw new UnsupportedOperationException("Link.Builder is not supported in Guiced REST.");
+        return new LinkBuilderImpl();
     }
 
     @Override

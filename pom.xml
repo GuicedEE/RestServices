@@ -40,6 +40,25 @@
     </properties>
     <dependencies>
         <dependency>
+            <groupId>guiced.net.services</groupId>
+            <artifactId>resteasy-core</artifactId>
+            <version>${guiced.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.jboss.resteasy</groupId>
+            <artifactId>resteasy-client</artifactId>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.jboss.resteasy</groupId>
+                    <artifactId>resteasy-core</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.reactivestreams</groupId>
+                    <artifactId>reactive-streams</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
             <groupId>guiced.net.representations</groupId>
             <artifactId>json-representation</artifactId>
         </dependency>

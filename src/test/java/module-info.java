@@ -5,6 +5,7 @@ module guiced.rest.services.test {
     requires com.guicedee.rest;
     requires com.fasterxml.jackson.annotation;
     requires java.net.http;
+    requires jdk.httpserver;
     requires org.junit.jupiter.api;
     // requires org.slf4j;
     // requires org.slf4j.simple;
