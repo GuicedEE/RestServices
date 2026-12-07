@@ -3,11 +3,9 @@ package com.guicedee.rest.pathing;
 import io.vertx.ext.web.RoutingContext;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MultivaluedMap;
-import jakarta.ws.rs.core.UriBuilder;
 import org.jboss.resteasy.core.Headers;
 import org.jboss.resteasy.plugins.server.BaseHttpRequest;
 import org.jboss.resteasy.specimpl.ResteasyHttpHeaders;
-import org.jboss.resteasy.specimpl.ResteasyUriInfo;
 import org.jboss.resteasy.spi.ResteasyAsynchronousContext;
 
 import java.io.ByteArrayInputStream;
@@ -25,7 +23,7 @@ final class ResponseFilterRequest extends BaseHttpRequest {
     private InputStream entity;
 
     ResponseFilterRequest(RoutingContext context) {
-        super(uriInfo(context));
+        super(RestUriInfo.forRequest(context));
         this.context = context;
         var values = new Headers<String>();
         context.request().headers().forEach(entry -> values.add(entry.getKey(), entry.getValue()));
@@ -33,16 +31,6 @@ final class ResponseFilterRequest extends BaseHttpRequest {
         var body = context.body();
         var buffer = body == null ? null : body.buffer();
         entity = buffer == null ? InputStream.nullInputStream() : new ByteArrayInputStream(buffer.getBytes());
-    }
-
-    private static ResteasyUriInfo uriInfo(RoutingContext context) {
-        String basePath = context.get(OperationRegistry.APPLICATION_PATH, "/");
-        var uri = new ResteasyUriInfo(context.request().absoluteURI(), PathHandler.normalizePath(basePath));
-        context.pathParams().forEach((name, value) -> {
-            String encoded = UriBuilder.fromPath("{value}").build(value).toString();
-            uri.addEncodedPathParameter(name, encoded);
-        });
-        return uri;
     }
 
     @Override public HttpHeaders getHttpHeaders() { return headers; }

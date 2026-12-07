@@ -5,7 +5,9 @@ import jakarta.ws.rs.core.*;
 import jakarta.ws.rs.core.Response.ResponseBuilder;
 import jakarta.ws.rs.core.Variant.VariantListBuilder;
 import jakarta.ws.rs.ext.RuntimeDelegate;
+import org.jboss.resteasy.plugins.delegates.EntityTagDelegate;
 import org.jboss.resteasy.plugins.delegates.LinkDelegate;
+import org.jboss.resteasy.plugins.delegates.NewCookieHeaderDelegate;
 import org.jboss.resteasy.specimpl.LinkBuilderImpl;
 import org.jboss.resteasy.specimpl.ResteasyUriBuilderImpl;
 
@@ -59,9 +61,15 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
         if (type == Link.class) {
             return (HeaderDelegate<T>) LinkDelegate.INSTANCE;
         }
+        if (type == EntityTag.class) {
+            return (HeaderDelegate<T>) EntityTagDelegate.INSTANCE;
+        }
+        if (type == NewCookie.class) {
+            return (HeaderDelegate<T>) NewCookieHeaderDelegate.INSTANCE;
+        }
         // Fallback: toString/fromString pass-through
         // NOTE: Do NOT call value.toString() here for types whose toString() delegates back to
-        // RuntimeDelegate.createHeaderDelegate (e.g. CacheControl, NewCookie) — that causes
+        // RuntimeDelegate.createHeaderDelegate — that causes
         // infinite recursion. Unknown types that follow this pattern must be added above.
         return new HeaderDelegate<>() {
             @Override
@@ -105,16 +113,22 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
 
     // ─── ResponseBuilder ─────────────────────────────────────────────────────────
 
+    /** Returns the annotations explicitly supplied to the Guiced response builder. */
+    public static Annotation[] responseEntityAnnotations(Response response) {
+        return response instanceof GuicedResponse guiced ? guiced.entityAnnotations.clone() : new Annotation[0];
+    }
+
     private static class GuicedResponseBuilder extends ResponseBuilder {
         private int status = 200;
         private String reasonPhrase;
         private Object entity;
+        private Annotation[] entityAnnotations = new Annotation[0];
         private final MultivaluedMap<String, Object> headers = new MultivaluedHashMap<>();
         private MediaType mediaType;
 
         @Override
         public Response build() {
-            return new GuicedResponse(status, reasonPhrase, entity, headers, mediaType);
+            return new GuicedResponse(status, reasonPhrase, entity, entityAnnotations, headers, mediaType);
         }
 
         @Override
@@ -123,6 +137,7 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
             copy.status = this.status;
             copy.reasonPhrase = this.reasonPhrase;
             copy.entity = this.entity;
+            copy.entityAnnotations = this.entityAnnotations;
             copy.headers.putAll(this.headers);
             copy.mediaType = this.mediaType;
             return copy;
@@ -145,13 +160,13 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
 
         @Override
         public ResponseBuilder entity(Object entity) {
-            this.entity = entity;
-            return this;
+            return entity(entity, null);
         }
 
         @Override
         public ResponseBuilder entity(Object entity, Annotation[] annotations) {
             this.entity = entity;
+            this.entityAnnotations = annotations == null ? new Annotation[0] : annotations.clone();
             return this;
         }
 
@@ -344,14 +359,17 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
     private static class GuicedResponse extends Response {
         private final StatusType status;
         private final Object entity;
+        private final Annotation[] entityAnnotations;
         private final MultivaluedMap<String, Object> headers;
         private final MediaType mediaType;
 
-        GuicedResponse(int status, String reasonPhrase, Object entity, MultivaluedMap<String, Object> headers, MediaType mediaType) {
+        GuicedResponse(int status, String reasonPhrase, Object entity, Annotation[] entityAnnotations,
+                       MultivaluedMap<String, Object> headers, MediaType mediaType) {
             Status standard = Status.fromStatusCode(status);
             this.status = standard != null && (reasonPhrase == null || reasonPhrase.equals(standard.getReasonPhrase())) ? standard
                     : new CustomStatus(status, reasonPhrase == null ? "" : reasonPhrase);
             this.entity = entity;
+            this.entityAnnotations = entityAnnotations;
             this.headers = new MultivaluedHashMap<>(headers);
             this.mediaType = mediaType;
         }

@@ -27,6 +27,7 @@ module guiced.rest.services.test {
     exports com.guicedee.rest.test.verticle4;
 
     opens com.guicedee.rest.test to
+            com.guicedee.rest,
             org.junit.platform.commons,
             com.google.guice,
             tools.jackson.databind;

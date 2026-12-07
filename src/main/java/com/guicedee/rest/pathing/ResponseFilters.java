@@ -2,6 +2,7 @@ package com.guicedee.rest.pathing;
 
 import com.guicedee.client.IGuiceContext;
 import com.guicedee.client.utils.Discovery;
+import com.guicedee.rest.implementations.GuicedRuntimeDelegate;
 import io.vertx.ext.web.RoutingContext;
 import jakarta.annotation.Priority;
 import jakarta.ws.rs.NameBinding;
@@ -27,6 +28,7 @@ import java.io.OutputStream;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Method;
+import java.lang.reflect.Type;
 import java.security.Principal;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -71,11 +73,14 @@ final class ResponseFilters {
         if (response.getHeaders() != null) {
             response.getHeaders().forEach((name, values) -> headers.put(name, new ArrayList<>(values)));
         }
-        if (contentType != null) headers.putSingle(HttpHeaders.CONTENT_TYPE, MediaType.valueOf(contentType));
-        Annotation[] annotations = method == null ? new Annotation[0] : method.getAnnotations();
+        if (contentType != null && (response.hasEntity() || response.getMediaType() != null)
+                && !headers.containsKey(HttpHeaders.CONTENT_TYPE)) {
+            headers.putSingle(HttpHeaders.CONTENT_TYPE, MediaType.valueOf(contentType));
+        }
         var status = response.getStatusInfo();
         var filtered = new BuiltResponse(response.getStatus(), status == null ? null : status.getReasonPhrase(),
-                headers, response.getEntity(), annotations);
+                headers, response.getEntity(), GuicedRuntimeDelegate.responseEntityAnnotations(response));
+        if (method != null) filtered.addMethodAnnotations(method.getAnnotations());
         var output = new FilterOutput(filtered);
         var request = new ResponseFilterRequest(context);
         var requestContext = new ResponseContainerRequestContext(request) {
@@ -83,6 +88,12 @@ final class ResponseFilters {
             @Override public SecurityContext getSecurityContext() { return security(context); }
         };
         var responseContext = new ContainerResponseContextImpl(request, output, filtered) {
+            @Override
+            public Type getEntityType() {
+                var type = super.getEntityType();
+                return type == null ? getEntityClass() : type;
+            }
+
             @Override
             public void setStatus(int statusCode) {
                 super.setStatus(statusCode);
@@ -97,7 +108,11 @@ final class ResponseFilters {
         };
         context.put(APPLIED, true);
         OperationRegistry.invokeInRequestScope(context, () -> {
-            for (var filter : eligible) filter.instanceForRequest().filter(requestContext, responseContext);
+            for (var registration : eligible) {
+                var filter = registration.instanceForRequest();
+                RestUriInfo.inject(filter);
+                filter.filter(requestContext, responseContext);
+            }
         });
         return new Filtered(filtered, output);
     }

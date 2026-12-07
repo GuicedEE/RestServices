@@ -223,7 +223,9 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
                 invokeInRequestScope(context, () -> {
                     Object[] parameters = ParameterExtractor.extractParameters(
                             route.method(), context, route.resource().jsonbResolvers());
-                    Object instance = route.method().invoke(route.resource().getResourceInstance(), parameters);
+                    Object locator = route.resource().getResourceInstance();
+                    RestUriInfo.inject(locator);
+                    Object instance = route.method().invoke(locator, parameters);
                     if (instance instanceof Class<?> type) instance = IGuiceContext.get(type);
                     if (instance == null) {
                         endRoutingDecision(context, 404, null, providers);
@@ -306,6 +308,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
 
                         // Get resource instance
                         Object instance = resourceInfo.getResourceInstance();
+                        RestUriInfo.inject(instance);
                         logger.trace(
                                 "Resource instance: {}",
                                 instance != null ? instance.getClass().getName() : "null");
@@ -342,7 +345,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
             properties.getProperties().put("RoutingContext", context);
             properties.getProperties().put("HttpServerRequest", context.request());
             properties.getProperties().put("HttpServerResponse", context.response());
-            action.run();
+            RestUriInfo.inScope(context, action);
         } finally {
             if (started) scoper.exit();
         }

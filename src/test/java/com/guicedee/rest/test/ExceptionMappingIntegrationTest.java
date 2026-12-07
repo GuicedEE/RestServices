@@ -8,13 +8,16 @@ import jakarta.ws.rs.ClientErrorException;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerResponseContext;
 import jakarta.ws.rs.container.ContainerResponseFilter;
 import jakarta.ws.rs.core.Application;
+import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.UriInfo;
 import jakarta.ws.rs.ext.ExceptionMapper;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -93,10 +96,27 @@ public class ExceptionMappingIntegrationTest {
         assertEquals("/exception-mapping/resource/custom", mapped.headers().firstValue("X-Request-Path").orElseThrow());
     }
 
+    @Test
+    void injectsUriInfoForEachRequestToSharedResourcesAndFilters() throws Exception {
+        var first = client.sendAsync(httpRequest("GET", "/exception-mapping/uri/one?q=first"),
+                HttpResponse.BodyHandlers.ofString());
+        var second = client.sendAsync(httpRequest("GET", "/exception-mapping/uri/two?q=second"),
+                HttpResponse.BodyHandlers.ofString());
+        var firstResponse = first.get(5, TimeUnit.SECONDS);
+        var secondResponse = second.get(5, TimeUnit.SECONDS);
+        assertEquals("one:first", firstResponse.body());
+        assertEquals("two:second", secondResponse.body());
+        assertEquals("first", firstResponse.headers().firstValue("X-Uri-Query").orElseThrow());
+        assertEquals("second", secondResponse.headers().firstValue("X-Uri-Query").orElseThrow());
+    }
+
     private HttpResponse<String> request(String method, String path) throws Exception {
-        var request = HttpRequest.newBuilder(URI.create("http://localhost:8080" + path))
+        return client.send(httpRequest(method, path), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static HttpRequest httpRequest(String method, String path) {
+        return HttpRequest.newBuilder(URI.create("http://localhost:8080" + path))
                 .method(method, HttpRequest.BodyPublishers.noBody()).timeout(Duration.ofSeconds(5)).build();
-        return client.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     public static class MappingApplication extends Application {
@@ -108,7 +128,26 @@ public class ExceptionMappingIntegrationTest {
 
         @Override
         public Set<Object> getSingletons() {
-            return Set.of(new PreferredNotFoundMapper(), new SecondFilter());
+            return Set.of(new PreferredNotFoundMapper(), new SecondFilter(), new UriResource());
+        }
+    }
+
+    public abstract static class UriFields {
+        @Context
+        private UriInfo uri;
+
+        protected UriInfo uri() {
+            return uri;
+        }
+    }
+
+    @Path("uri")
+    public static class UriResource extends UriFields {
+        @GET
+        @Path("{id}")
+        @Produces(MediaType.TEXT_PLAIN)
+        public String inspect(@Context UriInfo parameter) {
+            return uri().getPathParameters().getFirst("id") + ":" + parameter.getQueryParameters().getFirst("q");
         }
     }
 
@@ -199,14 +238,16 @@ public class ExceptionMappingIntegrationTest {
     }
 
     @Priority(100)
-    public static class SecondFilter implements ContainerResponseFilter {
+    public static class SecondFilter extends UriFields implements ContainerResponseFilter {
         @Override
         public void filter(ContainerRequestContext request, ContainerResponseContext response) {
             if (Boolean.TRUE.equals(request.getProperty("filtered"))) {
                 response.setEntity(response.getEntity() + ":second");
-                response.getHeaders().putSingle("X-Application-Path", request.getUriInfo().getBaseUri().getPath());
-                response.getHeaders().putSingle("X-Request-Path", request.getUriInfo().getRequestUri().getPath());
+                response.getHeaders().putSingle("X-Application-Path", uri().getBaseUri().getPath());
+                response.getHeaders().putSingle("X-Request-Path", uri().getRequestUri().getPath());
             }
+            var query = uri().getQueryParameters().getFirst("q");
+            if (query != null) response.getHeaders().putSingle("X-Uri-Query", query);
         }
     }
 }

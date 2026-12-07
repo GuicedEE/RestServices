@@ -6,7 +6,9 @@ import com.guicedee.client.IGuiceContext;
 import io.vertx.core.json.JsonObject;
 import io.vertx.ext.web.RoutingContext;
 import jakarta.ws.rs.*;
+import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.HttpHeaders;
+import jakarta.ws.rs.core.UriInfo;
 import lombok.extern.log4j.Log4j2;
 
 import java.lang.annotation.Annotation;
@@ -86,6 +88,9 @@ public class ParameterExtractor {
         // Check if the parameter is the RoutingContext itself
         if (parameter.getType().equals(RoutingContext.class)) {
             return context;
+        }
+        if (parameter.getType() == UriInfo.class && parameter.isAnnotationPresent(Context.class)) {
+            return RestUriInfo.forRequest(context);
         }
 
         // Check for parameter annotations
