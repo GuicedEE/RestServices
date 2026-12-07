@@ -1,0 +1,83 @@
+package com.guicedee.rest.pathing;
+
+import com.google.inject.Singleton;
+import com.guicedee.client.IGuiceContext;
+import jakarta.ws.rs.ApplicationPath;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.core.Application;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Objects;
+
+@Singleton
+final class RestApplications {
+    private final List<JakartaWsScanner.ResourceInfo> resources;
+
+    RestApplications() {
+        var discovered = JakartaWsScanner.discoverResourceClasses(null);
+        var applications = discovered.stream().filter(RestApplications::isApplication)
+                .map(type -> type.asSubclass(Application.class))
+                .toList();
+        var registered = new ArrayList<JakartaWsScanner.ResourceInfo>();
+        var claimed = new HashSet<Class<?>>();
+
+        for (var type : applications) {
+            var candidates = discovered.stream()
+                    .filter(resource -> resource.isAnnotationPresent(Path.class) && sameDeployment(type, resource))
+                    .toList();
+            claimed.addAll(candidates);
+
+            var application = IGuiceContext.get(type);
+            var classes = application.getClasses();
+            var singletons = application.getSingletons();
+            String prefix = type.getAnnotation(ApplicationPath.class).value();
+            if (classes.isEmpty() && singletons.isEmpty()) {
+                for (var resource : candidates) {
+                    registered.add(registration(resource, type, prefix, null));
+                }
+            } else {
+                var explicit = new LinkedHashMap<Class<?>, Object>();
+                classes.forEach(resource -> explicit.put(resource, null));
+                singletons.forEach(singleton -> explicit.put(singleton.getClass(), singleton));
+                explicit.forEach((resource, singleton) -> {
+                    if (resource.isAnnotationPresent(Path.class)) {
+                        claimed.add(resource);
+                        registered.add(registration(resource, type, prefix, singleton));
+                    }
+                });
+            }
+        }
+
+        for (var resource : discovered) {
+            if (!claimed.contains(resource) && !applications.contains(resource)) {
+                registered.add(JakartaWsScanner.getResourceInfo(resource));
+            }
+        }
+        resources = List.copyOf(registered);
+    }
+
+    List<JakartaWsScanner.ResourceInfo> resources() {
+        return resources;
+    }
+
+    static boolean isApplication(Class<?> type) {
+        return Application.class.isAssignableFrom(type) && type.isAnnotationPresent(ApplicationPath.class);
+    }
+
+    private static boolean sameDeployment(Class<?> application, Class<?> resource) {
+        Module module = application.getModule();
+        if (module != resource.getModule()) return false;
+        return module.isNamed() || Objects.equals(application.getProtectionDomain().getCodeSource(),
+                resource.getProtectionDomain().getCodeSource());
+    }
+
+    private static JakartaWsScanner.ResourceInfo registration(Class<?> type, Class<?> application,
+                                                              String prefix, Object singleton) {
+        String basePath = PathHandler.appendPath(PathHandler.normalizePath(prefix), type.getAnnotation(Path.class).value());
+        return new JakartaWsScanner.ResourceInfo(type, basePath, JakartaWsScanner.scanForResourceMethods(type),
+                application, singleton);
+    }
+}

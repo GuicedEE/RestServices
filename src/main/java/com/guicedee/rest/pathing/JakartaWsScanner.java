@@ -1,5 +1,6 @@
 package com.guicedee.rest.pathing;
 
+import com.guicedee.client.IGuiceContext;
 import com.guicedee.client.utils.ClassLoading;
 import com.guicedee.client.utils.Discovery;
 
@@ -36,6 +37,18 @@ public class JakartaWsScanner {
                 .filter(Discovery::isConcrete)
                 .filter(type -> type.getEnclosingClass() == null)
                 .filter(type -> matchesPackage(type.getPackageName(), packageFilter))
+                .toList();
+    }
+
+    /** Discovers resource registrations with their Jakarta REST application paths. */
+    public static List<ResourceInfo> discoverResources(String packageFilter) {
+        var discovered = discoverResourceClasses(null);
+        if (discovered.stream().noneMatch(RestApplications::isApplication)) {
+            return discovered.stream().filter(type -> matchesPackage(type.getPackageName(), packageFilter))
+                    .map(JakartaWsScanner::getResourceInfo).toList();
+        }
+        return IGuiceContext.get(RestApplications.class).resources().stream()
+                .filter(resource -> matchesPackage(resource.getResourceClass().getPackageName(), packageFilter))
                 .toList();
     }
 
@@ -163,6 +176,8 @@ public class JakartaWsScanner {
         private final Class<?> resourceClass;
         private final String basePath;
         private final List<Method> resourceMethods;
+        private final Class<?> applicationClass;
+        private final Object singleton;
 
         /**
          * Creates a new resource info object.
@@ -172,9 +187,16 @@ public class JakartaWsScanner {
          * @param resourceMethods The methods annotated with HTTP verbs
          */
         public ResourceInfo(Class<?> resourceClass, String basePath, List<Method> resourceMethods) {
+            this(resourceClass, basePath, resourceMethods, null, null);
+        }
+
+        ResourceInfo(Class<?> resourceClass, String basePath, List<Method> resourceMethods,
+                     Class<?> applicationClass, Object singleton) {
             this.resourceClass = resourceClass;
             this.basePath = basePath;
             this.resourceMethods = resourceMethods;
+            this.applicationClass = applicationClass;
+            this.singleton = singleton;
         }
 
         /**
@@ -191,6 +213,10 @@ public class JakartaWsScanner {
             return basePath;
         }
 
+        public Class<?> getApplicationClass() {
+            return applicationClass;
+        }
+
         /**
          * @return The resource methods discovered on the class
          */
@@ -202,7 +228,7 @@ public class JakartaWsScanner {
          * @return The instantiated resource object
          */
         public Object getResourceInstance() {
-            return createResourceInstance(resourceClass);
+            return singleton == null ? createResourceInstance(resourceClass) : singleton;
         }
     }
 }

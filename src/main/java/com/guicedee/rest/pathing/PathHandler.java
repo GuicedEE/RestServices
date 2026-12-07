@@ -40,10 +40,7 @@ public class PathHandler {
         if (resourceClass.isAnnotationPresent(Path.class)) {
             Path pathAnnotation = resourceClass.getAnnotation(Path.class);
             String path = pathAnnotation.value();
-            if (!path.startsWith("/") && !basePath.toString().endsWith("/") && !basePath.isEmpty()) {
-                basePath.append("/");
-            }
-            basePath.append(path);
+            return basePath.isEmpty() ? path : appendPath(basePath.toString(), path);
         }
 
         return basePath.toString();
@@ -57,25 +54,18 @@ public class PathHandler {
      * @return The full path for the method
      */
     public static String getFullPath(Class<?> resourceClass, Method method) {
-        String basePath = getBasePath(resourceClass);
+        return getFullPath(getBasePath(resourceClass), method);
+    }
 
-        if (method.isAnnotationPresent(Path.class)) {
-            Path pathAnnotation = method.getAnnotation(Path.class);
-            String methodPath = pathAnnotation.value();
+    public static String getFullPath(String basePath, Method method) {
+        Path path = method.getAnnotation(Path.class);
+        String fullPath = path == null ? basePath : appendPath(basePath, path.value());
+        return fullPath.startsWith("/") ? fullPath : "/" + fullPath;
+    }
 
-            if (!methodPath.startsWith("/") && !basePath.endsWith("/") && !basePath.isEmpty()) {
-                basePath += "/";
-            }
-
-            basePath += methodPath;
-        }
-
-        // Normalize path to ensure it starts with /
-        if (!basePath.startsWith("/")) {
-            basePath = "/" + basePath;
-        }
-
-        return basePath;
+    static String appendPath(String basePath, String path) {
+        if (basePath.endsWith("/")) return basePath + (path.startsWith("/") ? path.substring(1) : path);
+        return basePath + (path.startsWith("/") ? path : "/" + path);
     }
 
     /**

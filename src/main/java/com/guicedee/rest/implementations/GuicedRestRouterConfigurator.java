@@ -1,13 +1,11 @@
 package com.guicedee.rest.implementations;
 
 import com.guicedee.rest.pathing.JakartaWsScanner;
-import com.guicedee.rest.pathing.PathHandler;
 import com.guicedee.vertx.web.spi.VertxRouterConfigurator;
 import io.vertx.ext.web.Router;
 import lombok.extern.log4j.Log4j2;
 
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 
 /**
@@ -41,10 +39,9 @@ public class GuicedRestRouterConfigurator implements VertxRouterConfigurator<Gui
         log.debug("Configuring Rest Router" + (packageFilter != null ? " for package: " + packageFilter : ""));
 
         // Scan for resource classes to find the base paths
-        List<Class<?>> resourceClasses = JakartaWsScanner.discoverResourceClasses(packageFilter);
         Set<String> basePaths = new HashSet<>();
-        for (Class<?> resourceClass : resourceClasses) {
-            String basePath = PathHandler.getBasePath(resourceClass);
+        for (var resource : JakartaWsScanner.discoverResources(packageFilter)) {
+            String basePath = resource.getBasePath();
             if (basePath != null && !basePath.isEmpty()) {
                 if (!basePath.startsWith("/")) {
                     basePath = "/" + basePath;

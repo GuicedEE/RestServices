@@ -7,7 +7,6 @@ import com.guicedee.rest.services.Cors;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.ext.web.Router;
 import io.vertx.ext.web.handler.CorsHandler;
-import jakarta.ws.rs.ApplicationPath;
 import jakarta.ws.rs.Path;
 import lombok.extern.log4j.Log4j2;
 
@@ -33,11 +32,11 @@ public class CorsHandlerConfigurator {
      */
     public static void configureCors(Router router, Cors verticleAnnotation) {
         // Scan for resource classes with CORS annotations
-        List<Class<?>> resourceClasses = scanForResourceClasses();
+        var resources = JakartaWsScanner.discoverResources(null);
 
         Set<String> basePaths = new HashSet<>();
-        for (Class<?> resourceClass : resourceClasses) {
-            String basePath = PathHandler.getBasePath(resourceClass);
+        for (var resource : resources) {
+            String basePath = resource.getBasePath();
             if (basePath != null && !basePath.isEmpty()) {
                 if (!basePath.startsWith("/")) {
                     basePath = "/" + basePath;
@@ -47,7 +46,7 @@ public class CorsHandlerConfigurator {
         }
 
         // Collect all CORS annotations from different levels
-        Map<String, Cors> corsAnnotations = collectCorsAnnotations(verticleAnnotation, resourceClasses);
+        Map<String, Cors> corsAnnotations = collectCorsAnnotations(verticleAnnotation, resources);
 
         // If no CORS annotations were found, check if CORS is enabled via environment variables
         if (corsAnnotations.isEmpty()) {
@@ -141,22 +140,13 @@ public class CorsHandlerConfigurator {
     }
 
     /**
-     * Scans for resource classes with Jakarta REST annotations.
-     *
-     * @return A list of resource classes
-     */
-    private static List<Class<?>> scanForResourceClasses() {
-        return JakartaWsScanner.discoverResourceClasses(null);
-    }
-
-    /**
      * Collects CORS annotations from different levels (verticle, application, class, method).
      *
      * @param verticleAnnotation The Cors annotation on the verticle class, if present
-     * @param resourceClasses The resource classes to check for CORS annotations
+     * @param resources The resource registrations to check for CORS annotations
      * @return A map of paths to CORS annotations
      */
-    private static Map<String, Cors> collectCorsAnnotations(Cors verticleAnnotation, List<Class<?>> resourceClasses) {
+    private static Map<String, Cors> collectCorsAnnotations(Cors verticleAnnotation, List<JakartaWsScanner.ResourceInfo> resources) {
         Map<String, Cors> corsAnnotations = new HashMap<>();
 
         // Add verticle annotation (applies to all paths)
@@ -165,34 +155,14 @@ public class CorsHandlerConfigurator {
         }
 
         // Add annotations from resource classes
-        for (Class<?> resourceClass : resourceClasses) {
-            // Check for CORS annotation on the class
-            if (resourceClass.isAnnotationPresent(Cors.class)) {
-                Cors classAnnotation = resourceClass.getAnnotation(Cors.class);
-
-                // Get the base path for this class
-                String basePath = "";
-                if (resourceClass.isAnnotationPresent(ApplicationPath.class)) {
-                    ApplicationPath applicationPath = resourceClass.getAnnotation(ApplicationPath.class);
-                    basePath = applicationPath.value();
-                    if (!basePath.startsWith("/")) {
-                        basePath = "/" + basePath;
-                    }
-                }
-
-                if (resourceClass.isAnnotationPresent(Path.class)) {
-                    Path pathAnnotation = resourceClass.getAnnotation(Path.class);
-                    String classPath = pathAnnotation.value();
-                    if (!classPath.startsWith("/")) {
-                        classPath = "/" + classPath;
-                    }
-
-                    if (!basePath.isEmpty() && !basePath.endsWith("/")) {
-                        basePath += "/";
-                    }
-
-                    basePath += classPath;
-                }
+        for (var resource : resources) {
+            Class<?> resourceClass = resource.getResourceClass();
+            Cors classAnnotation = resourceClass.getAnnotation(Cors.class);
+            if (classAnnotation == null && resource.getApplicationClass() != null) {
+                classAnnotation = resource.getApplicationClass().getAnnotation(Cors.class);
+            }
+            if (classAnnotation != null) {
+                String basePath = PathHandler.normalizePath(resource.getBasePath());
 
                 // Add the annotation for this path
                 corsAnnotations.put(basePath, classAnnotation);
@@ -201,19 +171,7 @@ public class CorsHandlerConfigurator {
                 for (Method method : resourceClass.getMethods()) {
                     if (method.isAnnotationPresent(Cors.class) && method.isAnnotationPresent(Path.class)) {
                         Cors methodAnnotation = method.getAnnotation(Cors.class);
-                        Path methodPath = method.getAnnotation(Path.class);
-
-                        String fullPath = basePath;
-                        if (!fullPath.isEmpty() && !fullPath.endsWith("/")) {
-                            fullPath += "/";
-                        }
-
-                        String methodPathValue = methodPath.value();
-                        if (methodPathValue.startsWith("/")) {
-                            methodPathValue = methodPathValue.substring(1);
-                        }
-
-                        fullPath += methodPathValue;
+                        String fullPath = PathHandler.getFullPath(basePath, method);
 
                         // Add the annotation for this path
                         corsAnnotations.put(fullPath, methodAnnotation);

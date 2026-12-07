@@ -68,11 +68,8 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
      */
     @Override
     public Router builder(Router builder) {
-        List<Class<?>> resourceClasses = JakartaWsScanner.discoverResourceClasses(packageFilter);
-
-        // Register each resource class
-        for (Class<?> resourceClass : resourceClasses) {
-            registerResourceClass(builder, resourceClass);
+        for (var resource : JakartaWsScanner.discoverResources(packageFilter)) {
+            registerResourceClass(builder, resource);
         }
 
         return builder;
@@ -82,18 +79,15 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
      * Registers every resource method from the provided resource class.
      *
      * @param router        The router to register with
-     * @param resourceClass The resource class to register
+     * @param resourceInfo The resource registration
      */
-    private void registerResourceClass(Router router, Class<?> resourceClass) {
+    private void registerResourceClass(Router router, JakartaWsScanner.ResourceInfo resourceInfo) {
         try {
-            // Get resource info
-            JakartaWsScanner.ResourceInfo resourceInfo = JakartaWsScanner.getResourceInfo(resourceClass);
-
             // Register each resource method
             // Reflection order is unspecified. Register the most literal paths first so
             // /buckets wins over /{resource} before any path-parameter conversion occurs.
             List<Method> methods = resourceInfo.getResourceMethods().stream()
-                    .sorted(Comparator.comparingInt((Method method) -> PathHandler.getFullPath(resourceClass, method)
+                    .sorted(Comparator.comparingInt((Method method) -> PathHandler.getFullPath(resourceInfo.getBasePath(), method)
                                     .replaceAll("\\{[^}]+\\}", "")
                                     .length())
                             .reversed()
@@ -103,7 +97,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
                 registerResourceMethod(router, resourceInfo, method);
             }
         } catch (Exception e) {
-            logger.error("Error registering resource class: " + resourceClass.getName(), e);
+            logger.error("Error registering resource class: " + resourceInfo.getResourceClass().getName(), e);
         }
     }
 
@@ -124,7 +118,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
             }
 
             // Get full path
-            String fullPath = PathHandler.getFullPath(resourceInfo.getResourceClass(), method);
+            String fullPath = PathHandler.getFullPath(resourceInfo.getBasePath(), method);
 
             // Create a unique key for this route
             String routeKey = httpMethod.name() + ":" + fullPath;
