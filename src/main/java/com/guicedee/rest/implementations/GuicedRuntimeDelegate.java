@@ -33,7 +33,7 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
 
     @Override
     public VariantListBuilder createVariantListBuilder() {
-        throw new UnsupportedOperationException("VariantListBuilder is not supported in Guiced REST.");
+        return new GuicedVariantListBuilder();
     }
 
     @Override

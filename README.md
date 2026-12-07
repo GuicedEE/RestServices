@@ -134,6 +134,7 @@ GET /api/users/42
 ```
 
 `@ApplicationPath` is also respected and prepended to `@Path`.
+Set `REST_CONTEXT_PATH` when the application has a public deployment prefix. For example, a context path of `/service` and an application path of `/api` expose resources under `/service/api`.
 
 ### Opting a JSON entity into JSON-B
 

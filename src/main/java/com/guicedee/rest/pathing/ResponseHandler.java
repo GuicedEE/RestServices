@@ -139,7 +139,7 @@ public class ResponseHandler {
 
             // Content-Type (prefer entity-specific media type if present)
             String contentType =
-                    jaxrs.getMediaType() != null ? jaxrs.getMediaType().toString() : getContentType(method);
+                    jaxrs.getMediaType() != null ? jaxrs.getMediaType().toString() : getContentType(context, method);
             if (contentType != null && !contentType.isEmpty()) {
                 context.response().putHeader("Content-Type", contentType);
             }
@@ -162,7 +162,7 @@ public class ResponseHandler {
 
         // Handle raw byte[] — write directly without JSON encoding
         if (result instanceof byte[] bytes) {
-            String contentType = getContentType(method);
+            String contentType = getContentType(context, method);
             if (isJsonContentType(contentType)) {
                 // byte[] with JSON content type makes no sense; override to octet-stream
                 contentType = MediaType.APPLICATION_OCTET_STREAM;
@@ -173,7 +173,7 @@ public class ResponseHandler {
         }
 
         // Get the content type
-        String contentType = getContentType(method);
+        String contentType = getContentType(context, method);
 
         // Set the content type header
         context.response().putHeader("Content-Type", contentType);
@@ -190,10 +190,13 @@ public class ResponseHandler {
     /**
      * Determines the response content type based on {@link Produces} annotations.
      *
+     * @param context The routing context with the negotiated media type
      * @param method The method to inspect
      * @return The selected content type
      */
-    private static String getContentType(Method method) {
+    private static String getContentType(RoutingContext context, Method method) {
+        String negotiated = context.getAcceptableContentType();
+        if (negotiated != null && !negotiated.contains("*")) return negotiated;
         if (method.isAnnotationPresent(Produces.class)) {
             Produces produces = method.getAnnotation(Produces.class);
             if (produces.value().length > 0) {

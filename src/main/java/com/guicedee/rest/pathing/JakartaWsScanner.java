@@ -3,6 +3,7 @@ package com.guicedee.rest.pathing;
 import com.guicedee.client.IGuiceContext;
 import com.guicedee.client.utils.ClassLoading;
 import com.guicedee.client.utils.Discovery;
+import com.guicedee.client.Environment;
 
 import com.guicedee.rest.services.GuiceRestInjectionProvider;
 import io.github.classgraph.ClassInfo;
@@ -43,14 +44,18 @@ public class JakartaWsScanner {
     /** Discovers resource registrations with their Jakarta REST application paths. */
     public static List<ResourceInfo> discoverResources(String packageFilter) {
         var discovered = discoverResourceClasses(null);
+        List<ResourceInfo> registrations;
         if (discovered.stream().noneMatch(RestApplications::isApplication)) {
             var providerTypes = JsonbResolvers.discover();
-            return discovered.stream().filter(type -> matchesPackage(type.getPackageName(), packageFilter))
+            registrations = discovered.stream().filter(type -> matchesPackage(type.getPackageName(), packageFilter))
                     .map(type -> getResourceInfo(type, JsonbResolvers.implicit(providerTypes, type))).toList();
+        } else {
+            registrations = IGuiceContext.get(RestApplications.class).resources().stream()
+                    .filter(resource -> matchesPackage(resource.getResourceClass().getPackageName(), packageFilter))
+                    .toList();
         }
-        return IGuiceContext.get(RestApplications.class).resources().stream()
-                .filter(resource -> matchesPackage(resource.getResourceClass().getPackageName(), packageFilter))
-                .toList();
+        String context = PathHandler.normalizePath(Environment.getSystemPropertyOrEnvironment("REST_CONTEXT_PATH", "/"));
+        return context.equals("/") ? registrations : registrations.stream().map(resource -> resource.atContext(context)).toList();
     }
 
     private static boolean matchesPackage(String name, String filter) {
@@ -204,6 +209,11 @@ public class JakartaWsScanner {
             this.applicationClass = applicationClass;
             this.singleton = singleton;
             this.jsonbResolvers = jsonbResolvers;
+        }
+
+        private ResourceInfo atContext(String context) {
+            return new ResourceInfo(resourceClass, PathHandler.appendPath(context, basePath), resourceMethods,
+                    applicationClass, singleton, jsonbResolvers);
         }
 
         /**

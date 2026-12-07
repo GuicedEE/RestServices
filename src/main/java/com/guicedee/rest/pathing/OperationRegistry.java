@@ -13,6 +13,7 @@ import io.vertx.ext.web.Route;
 import io.vertx.ext.web.Router;
 import io.vertx.ext.web.RoutingContext;
 import io.vertx.ext.web.handler.AuthenticationHandler;
+import jakarta.ws.rs.Produces;
 
 import java.lang.reflect.Method;
 import java.util.Comparator;
@@ -144,6 +145,13 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
 
             // Create route
             Route route = router.route(httpMethod, vertxPath);
+            Produces produces = method.getAnnotation(Produces.class);
+            if (produces == null) produces = resourceInfo.getResourceClass().getAnnotation(Produces.class);
+            if (produces != null) {
+                for (String value : produces.value()) {
+                    for (String mediaType : value.split(",")) route.produces(mediaType.trim());
+                }
+            }
 
             // When the resource requires authentication, run the configured authentication handler
             // first so it can populate the routing context's user before the request is dispatched.

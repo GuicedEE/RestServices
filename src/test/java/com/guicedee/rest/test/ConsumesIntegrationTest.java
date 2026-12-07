@@ -66,8 +66,8 @@ public class ConsumesIntegrationTest {
     }
 
     @Test
-    void missingContentTypeDefaultsToOctetStream() throws Exception {
-        assertEquals(415, post("inherited", null).statusCode());
+    void missingContentTypeMatchesAnyConsumesDeclaration() throws Exception {
+        assertEquals(200, post("inherited", null).statusCode());
         assertEquals(200, post("octet", null).statusCode());
     }
 

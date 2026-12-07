@@ -25,14 +25,10 @@ final class ConsumedMediaTypes {
     }
 
     boolean accepts(RoutingContext context) {
-        // @Consumes constrains the entity, not bodyless requests such as GET.
-        if (context.body() == null
-                || context.body().buffer() == null
-                || context.body().buffer().length() == 0) return true;
         String header = context.request().getHeader("Content-Type");
-        MediaType actual = header == null || header.isBlank()
-                ? MediaType.APPLICATION_OCTET_STREAM_TYPE
-                : MediaType.valueOf(header);
+        // An absent header is a wildcard during route matching. Readers determine their own default type.
+        if (header == null || header.isBlank()) return true;
+        MediaType actual = MediaType.valueOf(header);
         return accepted.stream().anyMatch(type -> type.isCompatible(actual));
     }
 }
