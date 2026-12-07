@@ -39,6 +39,10 @@ public class ResponseHandler {
      * @param method The resource method
      */
     public static void processResponse(RoutingContext context, Object result, Method method) {
+        processResponse(context, result, method, JsonbResolvers.EMPTY);
+    }
+
+    static void processResponse(RoutingContext context, Object result, Method method, JsonbResolvers resolvers) {
         if (result == null) {
             context.response().setStatusCode(204).end();
             return;
@@ -51,7 +55,7 @@ public class ResponseHandler {
             future.onComplete(ar -> {
                 if (completed.compareAndSet(false, true)) {
                     if (ar.succeeded()) {
-                        processResponse(context, ar.result(), method);
+                        processResponse(context, ar.result(), method, resolvers);
                     } else {
                         handleException(context, ar.cause());
                     }
@@ -84,7 +88,7 @@ public class ResponseHandler {
                             item -> {
                                 // Definitive END (success) — process the resolved value and write the response
                                 if (completed.compareAndSet(false, true)) {
-                                    processResponse(context, item, method);
+                                    processResponse(context, item, method, resolvers);
                                 }
                             },
                             failure -> {
@@ -147,7 +151,7 @@ public class ResponseHandler {
             } else {
                 try {
                     byte[] responseBody = convertToResponseBody(
-                            entity, contentType != null ? contentType : MediaType.APPLICATION_JSON);
+                            entity, contentType != null ? contentType : MediaType.APPLICATION_JSON, resolvers);
                     context.response().end(Buffer.buffer(responseBody));
                 } catch (Exception e) {
                     handleException(context, e);
@@ -176,7 +180,7 @@ public class ResponseHandler {
 
         // Convert the result to a response body
         try {
-            byte[] responseBody = convertToResponseBody(result, contentType);
+            byte[] responseBody = convertToResponseBody(result, contentType, resolvers);
             context.response().setStatusCode(200).end(Buffer.buffer(responseBody));
         } catch (Exception e) {
             handleException(context, e);
@@ -223,14 +227,17 @@ public class ResponseHandler {
      * @param contentType The content type
      * @return The response body as a byte array
      */
-    private static byte[] convertToResponseBody(Object result, String contentType) {
+    private static byte[] convertToResponseBody(Object result, String contentType, JsonbResolvers resolvers) {
         // Raw byte arrays are written as-is regardless of content type
         if (result instanceof byte[] bytes) {
             return bytes;
         }
         // Check if the content type is JSON (handles variations like application/json;charset=utf-8)
         if (isJsonContentType(contentType)) {
-            // Use the Guiced-managed Jackson 3 ObjectMapper for serialization
+            var jsonb = resolvers.resolve(result.getClass(), contentType);
+            if (jsonb != null) {
+                return jsonb.toJson(result).getBytes(StandardCharsets.UTF_8);
+            }
             return encodeJson(result);
         } else if (contentType.equals(MediaType.TEXT_PLAIN) || contentType.startsWith("text/")) {
             return result.toString().getBytes(StandardCharsets.UTF_8);

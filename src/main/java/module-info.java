@@ -23,6 +23,7 @@ module com.guicedee.rest {
     requires com.guicedee.telemetry;
     requires transitive jakarta.ws.rs;
     requires jakarta.annotation;
+    requires jakarta.json.bind;
 
     exports com.guicedee.rest.services;
     exports com.guicedee.rest.pathing;

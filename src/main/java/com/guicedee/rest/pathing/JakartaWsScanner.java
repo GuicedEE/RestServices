@@ -44,8 +44,9 @@ public class JakartaWsScanner {
     public static List<ResourceInfo> discoverResources(String packageFilter) {
         var discovered = discoverResourceClasses(null);
         if (discovered.stream().noneMatch(RestApplications::isApplication)) {
+            var providerTypes = JsonbResolvers.discover();
             return discovered.stream().filter(type -> matchesPackage(type.getPackageName(), packageFilter))
-                    .map(JakartaWsScanner::getResourceInfo).toList();
+                    .map(type -> getResourceInfo(type, JsonbResolvers.implicit(providerTypes, type))).toList();
         }
         return IGuiceContext.get(RestApplications.class).resources().stream()
                 .filter(resource -> matchesPackage(resource.getResourceClass().getPackageName(), packageFilter))
@@ -163,10 +164,14 @@ public class JakartaWsScanner {
      * @return The resource information used for registration and invocation
      */
     public static ResourceInfo getResourceInfo(Class<?> resourceClass) {
+        return getResourceInfo(resourceClass, JsonbResolvers.EMPTY);
+    }
+
+    static ResourceInfo getResourceInfo(Class<?> resourceClass, JsonbResolvers resolvers) {
         String basePath = PathHandler.getBasePath(resourceClass);
         List<Method> resourceMethods = scanForResourceMethods(resourceClass);
 
-        return new ResourceInfo(resourceClass, basePath, resourceMethods);
+        return new ResourceInfo(resourceClass, basePath, resourceMethods, null, null, resolvers);
     }
 
     /**
@@ -178,6 +183,7 @@ public class JakartaWsScanner {
         private final List<Method> resourceMethods;
         private final Class<?> applicationClass;
         private final Object singleton;
+        private final JsonbResolvers jsonbResolvers;
 
         /**
          * Creates a new resource info object.
@@ -187,16 +193,17 @@ public class JakartaWsScanner {
          * @param resourceMethods The methods annotated with HTTP verbs
          */
         public ResourceInfo(Class<?> resourceClass, String basePath, List<Method> resourceMethods) {
-            this(resourceClass, basePath, resourceMethods, null, null);
+            this(resourceClass, basePath, resourceMethods, null, null, JsonbResolvers.EMPTY);
         }
 
         ResourceInfo(Class<?> resourceClass, String basePath, List<Method> resourceMethods,
-                     Class<?> applicationClass, Object singleton) {
+                     Class<?> applicationClass, Object singleton, JsonbResolvers jsonbResolvers) {
             this.resourceClass = resourceClass;
             this.basePath = basePath;
             this.resourceMethods = resourceMethods;
             this.applicationClass = applicationClass;
             this.singleton = singleton;
+            this.jsonbResolvers = jsonbResolvers;
         }
 
         /**
@@ -229,6 +236,10 @@ public class JakartaWsScanner {
          */
         public Object getResourceInstance() {
             return singleton == null ? createResourceInstance(resourceClass) : singleton;
+        }
+
+        JsonbResolvers jsonbResolvers() {
+            return jsonbResolvers;
         }
     }
 }

@@ -1,13 +1,12 @@
 package com.guicedee.rest.pathing;
 
-import tools.jackson.core.StreamReadConstraints;
 import tools.jackson.databind.JavaType;
 import tools.jackson.databind.ObjectMapper;
 import com.guicedee.client.IGuiceContext;
 import io.vertx.core.json.JsonObject;
-import io.vertx.core.json.jackson.DatabindCodec;
 import io.vertx.ext.web.RoutingContext;
 import jakarta.ws.rs.*;
+import jakarta.ws.rs.core.HttpHeaders;
 import lombok.extern.log4j.Log4j2;
 
 import java.lang.annotation.Annotation;
@@ -38,12 +37,16 @@ public class ParameterExtractor {
      * @return An array of parameter values, aligned to method parameters
      */
     public static Object[] extractParameters(Method method, RoutingContext context) {
+        return extractParameters(method, context, JsonbResolvers.EMPTY);
+    }
+
+    static Object[] extractParameters(Method method, RoutingContext context, JsonbResolvers resolvers) {
         Parameter[] parameters = method.getParameters();
         Object[] paramValues = new Object[parameters.length];
 
         for (int i = 0; i < parameters.length; i++) {
             Parameter parameter = parameters[i];
-            Object value = extractParameter(parameter, context);
+            Object value = extractParameter(parameter, context, resolvers);
             DefaultValue defaultValue = parameter.getAnnotation(DefaultValue.class);
             if (value == null && defaultValue != null) {
                 value = convertValue(defaultValue.value(), parameter.getType());
@@ -79,7 +82,7 @@ public class ParameterExtractor {
      * @param context   The routing context
      * @return The parameter value, or {@code null} when unavailable
      */
-    private static Object extractParameter(Parameter parameter, RoutingContext context) {
+    private static Object extractParameter(Parameter parameter, RoutingContext context, JsonbResolvers resolvers) {
         // Check if the parameter is the RoutingContext itself
         if (parameter.getType().equals(RoutingContext.class)) {
             return context;
@@ -172,7 +175,12 @@ public class ParameterExtractor {
                 return bodyString;
             }
 
-            // Use the configured DatabindCodec ObjectMapper for deserialization
+            var jsonb = resolvers.resolve(targetType, context.request().getHeader(HttpHeaders.CONTENT_TYPE));
+            if (jsonb != null) {
+                return jsonb.fromJson(bodyString, genericType);
+            }
+
+            // Use the Guiced Jackson codec when the application has no matching context.
             try {
                 ObjectMapper mapper = IGuiceContext.get(DefaultObjectMapper);
                 // Build a JavaType from the full generic type so that collections/arrays

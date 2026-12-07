@@ -21,6 +21,7 @@ final class RestApplications {
         var applications = discovered.stream().filter(RestApplications::isApplication)
                 .map(type -> type.asSubclass(Application.class))
                 .toList();
+        var providerTypes = JsonbResolvers.discover();
         var registered = new ArrayList<JakartaWsScanner.ResourceInfo>();
         var claimed = new HashSet<Class<?>>();
 
@@ -35,17 +36,19 @@ final class RestApplications {
             var singletons = application.getSingletons();
             String prefix = type.getAnnotation(ApplicationPath.class).value();
             if (classes.isEmpty() && singletons.isEmpty()) {
+                var resolvers = JsonbResolvers.implicit(providerTypes, type);
                 for (var resource : candidates) {
-                    registered.add(registration(resource, type, prefix, null));
+                    registered.add(registration(resource, type, prefix, null, resolvers));
                 }
             } else {
                 var explicit = new LinkedHashMap<Class<?>, Object>();
                 classes.forEach(resource -> explicit.put(resource, null));
                 singletons.forEach(singleton -> explicit.put(singleton.getClass(), singleton));
+                var resolvers = JsonbResolvers.explicit(explicit);
                 explicit.forEach((resource, singleton) -> {
                     if (resource.isAnnotationPresent(Path.class)) {
                         claimed.add(resource);
-                        registered.add(registration(resource, type, prefix, singleton));
+                        registered.add(registration(resource, type, prefix, singleton, resolvers));
                     }
                 });
             }
@@ -53,7 +56,7 @@ final class RestApplications {
 
         for (var resource : discovered) {
             if (!claimed.contains(resource) && !applications.contains(resource)) {
-                registered.add(JakartaWsScanner.getResourceInfo(resource));
+                registered.add(JakartaWsScanner.getResourceInfo(resource, JsonbResolvers.implicit(providerTypes, resource)));
             }
         }
         resources = List.copyOf(registered);
@@ -67,7 +70,7 @@ final class RestApplications {
         return Application.class.isAssignableFrom(type) && type.isAnnotationPresent(ApplicationPath.class);
     }
 
-    private static boolean sameDeployment(Class<?> application, Class<?> resource) {
+    static boolean sameDeployment(Class<?> application, Class<?> resource) {
         Module module = application.getModule();
         if (module != resource.getModule()) return false;
         return module.isNamed() || Objects.equals(application.getProtectionDomain().getCodeSource(),
@@ -75,9 +78,9 @@ final class RestApplications {
     }
 
     private static JakartaWsScanner.ResourceInfo registration(Class<?> type, Class<?> application,
-                                                              String prefix, Object singleton) {
+                                                              String prefix, Object singleton, JsonbResolvers resolvers) {
         String basePath = PathHandler.appendPath(PathHandler.normalizePath(prefix), type.getAnnotation(Path.class).value());
         return new JakartaWsScanner.ResourceInfo(type, basePath, JakartaWsScanner.scanForResourceMethods(type),
-                application, singleton);
+                application, singleton, resolvers);
     }
 }

@@ -4,7 +4,9 @@ import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.ext.ExceptionMapper;
 
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.ServiceLoader;
 
@@ -37,8 +39,6 @@ public class ExceptionStatusMapper {
         defaultStatusCodes.put(IllegalStateException.class, 400);
         defaultStatusCodes.put(SecurityException.class, 403);
         defaultStatusCodes.put(NullPointerException.class, 500);
-        defaultStatusCodes.put(RuntimeException.class, 500);
-        defaultStatusCodes.put(Exception.class, 500);
 
         // Map NoResultException (JPA) to 404 Not Found.
         // The rest module does not depend on jakarta.persistence, so we resolve
@@ -115,39 +115,25 @@ public class ExceptionStatusMapper {
      * @return The HTTP status code to return to the client
      */
     public static int getStatusCode(Throwable exception) {
-        // Check if the exception is a WebApplicationException
-        if (exception instanceof WebApplicationException) {
-            return ((WebApplicationException) exception).getResponse().getStatus();
-        }
-
-        // Check if there's a mapper for this exception
-        jakarta.ws.rs.ext.ExceptionMapper<? extends Throwable> mapper = findMapper(exception.getClass());
-        if (mapper != null) {
-            try {
-                Response response = ((jakarta.ws.rs.ext.ExceptionMapper<Throwable>) mapper).toResponse(exception);
-                return response.getStatus();
-            } catch (Exception e) {
-                // Ignore
+        var seen = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
+        for (Throwable failure = exception; failure != null && seen.add(failure); failure = failure.getCause()) {
+            if (failure instanceof WebApplicationException webFailure) {
+                return webFailure.getResponse().getStatus();
             }
-        }
 
-        // Check if there's a default status code for this exception
-        Integer statusCode = findStatusCode(exception.getClass());
-        if (statusCode != null) {
-            return statusCode;
-        }
-
-        // Walk the cause chain — a specific exception (e.g. NoResultException → 404)
-        // may be wrapped inside a generic wrapper (CompletionException, RuntimeException, etc.)
-        Throwable cause = exception.getCause();
-        if (cause != null && cause != exception) {
-            int causeStatus = getStatusCode(cause);
-            if (causeStatus != 500) {
-                return causeStatus;
+            var mapper = findMapper(failure.getClass());
+            if (mapper != null) {
+                try {
+                    Response response = ((ExceptionMapper<Throwable>) mapper).toResponse(failure);
+                    return response.getStatus();
+                } catch (Exception ignored) {
+                    // Fall through to the built-in mapping.
+                }
             }
-        }
 
-        // Default to 500
+            Integer statusCode = findStatusCode(failure.getClass());
+            if (statusCode != null) return statusCode;
+        }
         return 500;
     }
 

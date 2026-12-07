@@ -252,7 +252,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
 
                     // Extract parameters
                     logger.trace("Extracting parameters for method: {}", method.getName());
-                    Object[] parameters = ParameterExtractor.extractParameters(method, context);
+                    Object[] parameters = ParameterExtractor.extractParameters(method, context, resourceInfo.jsonbResolvers());
 
                     // Get resource instance
                     Object instance = resourceInfo.getResourceInstance();
@@ -270,7 +270,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
                     if (result instanceof io.smallrye.mutiny.Uni<?> uni) {
                         result = GuicedTelemetry.withSpan(span, uni);
                     }
-                    ResponseHandler.processResponse(context, result, method);
+                    ResponseHandler.processResponse(context, result, method, resourceInfo.jsonbResolvers());
                 } catch (Throwable e) {
                     logger.error("Error handling request", e);
                     ResponseHandler.handleException(context, e);

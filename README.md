@@ -46,7 +46,7 @@ implementation("guiced.net:rest:2.7.0-SNAPSHOT")
 - **Security** — `@RolesAllowed`, `@PermitAll`, `@DenyAll` with pluggable `AuthenticationHandler` and `AuthorizationProvider`
 - **Exception mapping** — `jakarta.ws.rs.ext.ExceptionMapper` SPI + built-in status-code mapping with cause-chain traversal
 - **JAX-RS `Response` support** — return `jakarta.ws.rs.core.Response` for full control over status, headers, and entity
-- **Jackson serialization** — request/response bodies are (de)serialized with Jackson via Vert.x JSON; configurable via the `DefaultObjectMapper` binding
+- **JSON entity binding** — Jackson 3 is the default through the Guiced `DefaultObjectMapper`. An application can supply a `ContextResolver<Jsonb>` for specific JSON entities.
 - **`RestInterceptor` SPI** — hook into request start/end for logging, metrics, or cross-cutting concerns
 
 ## 🚀 Quick Start
@@ -134,6 +134,12 @@ GET /api/users/42
 ```
 
 `@ApplicationPath` is also respected and prepended to `@Path`.
+
+### Opting a JSON entity into JSON-B
+
+Register a `ContextResolver<Jsonb>` with the Jakarta REST application. Applications that discover resources implicitly can annotate the resolver with `@Provider` in the same deployment. Applications with explicit registrations include the resolver in `Application.getClasses()` or `Application.getSingletons()`. Guice creates registered provider classes.
+
+`@Produces` on the resolver narrows the media types it handles. Return a `Jsonb` context for each entity class that should use JSON-B. If no applicable resolver supplies a context, Guiced uses Jackson. On JPMS, declare `requires jakarta.json.bind` in the application and open entity packages to the provider when it needs reflective access.
 
 Path parameters use Jakarta REST `{param}` syntax — they are automatically converted to Vert.x `:param` style at registration time.
 
