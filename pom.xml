@@ -56,7 +56,20 @@
                     <groupId>org.reactivestreams</groupId>
                     <artifactId>reactive-streams</artifactId>
                 </exclusion>
+                <exclusion>
+                    <groupId>org.apache.httpcomponents</groupId>
+                    <artifactId>httpclient</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.apache.httpcomponents</groupId>
+                    <artifactId>httpcore</artifactId>
+                </exclusion>
             </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>guiced.net.services</groupId>
+            <artifactId>httpclient</artifactId>
+            <version>${guiced.version}</version>
         </dependency>
         <dependency>
             <groupId>guiced.net.representations</groupId>
