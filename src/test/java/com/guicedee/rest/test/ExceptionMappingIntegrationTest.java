@@ -4,11 +4,16 @@ import com.guicedee.client.IGuiceContext;
 import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import jakarta.annotation.Priority;
+import jakarta.ws.rs.ClientErrorException;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.container.ContainerResponseContext;
+import jakarta.ws.rs.container.ContainerResponseFilter;
 import jakarta.ws.rs.core.Application;
+import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.ext.ExceptionMapper;
 import org.junit.jupiter.api.AfterAll;
@@ -74,6 +79,20 @@ public class ExceptionMappingIntegrationTest {
         assertEquals(500, request("GET", "/exception-mapping/resource/broken").statusCode());
     }
 
+    @Test
+    void retainsCustomStatusAndFiltersMappedResponsesBeforeWriting() throws Exception {
+        var status = Response.status(499, "Custom Client Error").clone().build().getStatusInfo();
+        assertEquals(499, status.getStatusCode());
+        assertEquals(Response.Status.Family.CLIENT_ERROR, status.getFamily());
+        assertEquals("Custom Client Error", status.getReasonPhrase());
+
+        var mapped = request("GET", "/exception-mapping/resource/custom");
+        assertEquals(499, mapped.statusCode());
+        assertEquals("mapped:first:second", mapped.body());
+        assertEquals("/exception-mapping/", mapped.headers().firstValue("X-Application-Path").orElseThrow());
+        assertEquals("/exception-mapping/resource/custom", mapped.headers().firstValue("X-Request-Path").orElseThrow());
+    }
+
     private HttpResponse<String> request(String method, String path) throws Exception {
         var request = HttpRequest.newBuilder(URI.create("http://localhost:8080" + path))
                 .method(method, HttpRequest.BodyPublishers.noBody()).timeout(Duration.ofSeconds(5)).build();
@@ -83,12 +102,13 @@ public class ExceptionMappingIntegrationTest {
     public static class MappingApplication extends Application {
         @Override
         public Set<Class<?>> getClasses() {
-            return Set.of(Resource.class, GeneralMapper.class, DefaultNotFoundMapper.class, BrokenMapper.class);
+            return Set.of(Resource.class, GeneralMapper.class, DefaultNotFoundMapper.class, BrokenMapper.class,
+                    CustomStatusMapper.class, FirstFilter.class);
         }
 
         @Override
         public Set<Object> getSingletons() {
-            return Set.of(new PreferredNotFoundMapper());
+            return Set.of(new PreferredNotFoundMapper(), new SecondFilter());
         }
     }
 
@@ -110,6 +130,12 @@ public class ExceptionMappingIntegrationTest {
         @Path("broken")
         public String broken() {
             throw new UnsupportedOperationException();
+        }
+
+        @GET
+        @Path("custom")
+        public String custom() {
+            throw new CustomStatusException();
         }
     }
 
@@ -145,6 +171,42 @@ public class ExceptionMappingIntegrationTest {
         @Override
         public Response toResponse(UnsupportedOperationException failure) {
             throw new IllegalStateException();
+        }
+    }
+
+    public static class CustomStatusException extends ClientErrorException {
+        public CustomStatusException() {
+            super(499);
+        }
+    }
+
+    public static class CustomStatusMapper implements ExceptionMapper<CustomStatusException> {
+        @Override
+        public Response toResponse(CustomStatusException failure) {
+            return Response.status(failure.getResponse().getStatusInfo()).entity("mapped").type(MediaType.TEXT_PLAIN).build();
+        }
+    }
+
+    @Priority(200)
+    public static class FirstFilter implements ContainerResponseFilter {
+        @Override
+        public void filter(ContainerRequestContext request, ContainerResponseContext response) {
+            if (response.getStatus() == 499) {
+                response.setEntity(response.getEntity() + ":first", null, response.getMediaType());
+                request.setProperty("filtered", true);
+            }
+        }
+    }
+
+    @Priority(100)
+    public static class SecondFilter implements ContainerResponseFilter {
+        @Override
+        public void filter(ContainerRequestContext request, ContainerResponseContext response) {
+            if (Boolean.TRUE.equals(request.getProperty("filtered"))) {
+                response.setEntity(response.getEntity() + ":second");
+                response.getHeaders().putSingle("X-Application-Path", request.getUriInfo().getBaseUri().getPath());
+                response.getHeaders().putSingle("X-Request-Path", request.getUriInfo().getRequestUri().getPath());
+            }
         }
     }
 }

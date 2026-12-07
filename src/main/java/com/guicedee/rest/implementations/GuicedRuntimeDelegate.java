@@ -107,19 +107,21 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
 
     private static class GuicedResponseBuilder extends ResponseBuilder {
         private int status = 200;
+        private String reasonPhrase;
         private Object entity;
         private final MultivaluedMap<String, Object> headers = new MultivaluedHashMap<>();
         private MediaType mediaType;
 
         @Override
         public Response build() {
-            return new GuicedResponse(status, entity, headers, mediaType);
+            return new GuicedResponse(status, reasonPhrase, entity, headers, mediaType);
         }
 
         @Override
         public ResponseBuilder clone() {
             GuicedResponseBuilder copy = new GuicedResponseBuilder();
             copy.status = this.status;
+            copy.reasonPhrase = this.reasonPhrase;
             copy.entity = this.entity;
             copy.headers.putAll(this.headers);
             copy.mediaType = this.mediaType;
@@ -128,13 +130,16 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
 
         @Override
         public ResponseBuilder status(int status) {
-            this.status = status;
-            return this;
+            return status(status, null);
         }
 
         @Override
         public ResponseBuilder status(int status, String reasonPhrase) {
+            if (status < 100 || status > 599) {
+                throw new IllegalArgumentException("Invalid HTTP status code " + status);
+            }
             this.status = status;
+            this.reasonPhrase = reasonPhrase;
             return this;
         }
 
@@ -337,13 +342,15 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
     // ─── Response implementation ─────────────────────────────────────────────────
 
     private static class GuicedResponse extends Response {
-        private final int status;
+        private final StatusType status;
         private final Object entity;
         private final MultivaluedMap<String, Object> headers;
         private final MediaType mediaType;
 
-        GuicedResponse(int status, Object entity, MultivaluedMap<String, Object> headers, MediaType mediaType) {
-            this.status = status;
+        GuicedResponse(int status, String reasonPhrase, Object entity, MultivaluedMap<String, Object> headers, MediaType mediaType) {
+            Status standard = Status.fromStatusCode(status);
+            this.status = standard != null && (reasonPhrase == null || reasonPhrase.equals(standard.getReasonPhrase())) ? standard
+                    : new CustomStatus(status, reasonPhrase == null ? "" : reasonPhrase);
             this.entity = entity;
             this.headers = new MultivaluedHashMap<>(headers);
             this.mediaType = mediaType;
@@ -351,12 +358,12 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
 
         @Override
         public int getStatus() {
-            return status;
+            return status.getStatusCode();
         }
 
         @Override
         public StatusType getStatusInfo() {
-            return Status.fromStatusCode(status);
+            return status;
         }
 
         @Override
@@ -502,6 +509,23 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
                     .map(String::valueOf)
                     .reduce((a, b) -> a + "," + b)
                     .orElse(null);
+        }
+    }
+
+    private record CustomStatus(int statusCode, String reasonPhrase) implements Response.StatusType {
+        @Override
+        public int getStatusCode() {
+            return statusCode;
+        }
+
+        @Override
+        public Response.Status.Family getFamily() {
+            return Response.Status.Family.familyOf(statusCode);
+        }
+
+        @Override
+        public String getReasonPhrase() {
+            return reasonPhrase;
         }
     }
 

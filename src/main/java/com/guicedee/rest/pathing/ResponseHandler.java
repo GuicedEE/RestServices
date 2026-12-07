@@ -45,7 +45,7 @@ public class ResponseHandler {
     }
 
     static void processResponse(RoutingContext context, Object result, Method method, RestProviders providers) {
-        if (result == null) {
+        if (result == null && providers.responseFilters().isEmpty()) {
             context.response().setStatusCode(204).end();
             return;
         }
@@ -114,9 +114,15 @@ public class ResponseHandler {
             return;
         }
 
-        if (result instanceof Response response) {
+        if (result instanceof Response || !providers.responseFilters().isEmpty()) {
             try {
-                writeResponse(context, response, getContentType(context, method), providers.jsonb());
+                String contentType = result == null ? null : responseContentType(context, result, method);
+                Response response = switch (result) {
+                    case null -> Response.noContent().build();
+                    case Response supplied -> supplied;
+                    default -> Response.ok(result).build();
+                };
+                writeResponse(context, response, contentType, providers, method);
             } catch (Exception failure) {
                 handleException(context, failure, providers);
             }
@@ -146,18 +152,37 @@ public class ResponseHandler {
         }
     }
 
-    private static void writeResponse(RoutingContext context, Response response, String fallbackType, JsonbResolvers resolvers) {
+    private static String responseContentType(RoutingContext context, Object result, Method method) {
+        String type = getContentType(context, method);
+        return result instanceof byte[] && isJsonContentType(type) ? MediaType.APPLICATION_OCTET_STREAM : type;
+    }
+
+    private static void writeResponse(RoutingContext context, Response response, String fallbackType,
+                                      RestProviders providers, Method method) throws Exception {
         var media = response.getMediaType();
         String contentType = media == null ? fallbackType : media.toString();
+        var filtered = providers.responseFilters().apply(context, response, contentType, method);
+        if (filtered != null) {
+            response = filtered.response();
+            media = response.getMediaType();
+            contentType = media == null ? null : media.toString();
+        }
         Object entity = response.getEntity();
-        byte[] body = entity == null ? null : convertToResponseBody(entity, contentType, resolvers);
+        byte[] body = entity == null ? null : convertToResponseBody(entity,
+                contentType == null ? MediaType.APPLICATION_JSON : contentType, providers.jsonb());
+        if (filtered != null) body = filtered.finish(body);
         var target = context.response().setStatusCode(response.getStatus());
         MultivaluedMap<String, Object> headers = response.getHeaders();
         if (headers != null) {
             headers.forEach((name, values) -> {
                 if (values != null) {
-                    String joined = String.join(",", values.stream().map(String::valueOf).toList());
-                    if (!joined.isEmpty()) target.putHeader(name, joined);
+                    var strings = values.stream().map(String::valueOf).toList();
+                    if (filtered != null) {
+                        target.headers().set(name, strings);
+                    } else {
+                        String joined = String.join(",", strings);
+                        if (!joined.isEmpty()) target.putHeader(name, joined);
+                    }
                 }
             });
         }
@@ -288,7 +313,8 @@ public class ResponseHandler {
         }
         if (failure instanceof WebApplicationException webFailure && webFailure.getResponse().hasEntity()) {
             try {
-                writeResponse(context, webFailure.getResponse(), errorEntityType(webFailure.getResponse()), providers.jsonb());
+                writeResponse(context, webFailure.getResponse(), errorEntityType(webFailure.getResponse()), providers,
+                        OperationRegistry.selectedMethod(context));
             } catch (Exception writingFailure) {
                 failMappedResponse(context, writingFailure);
             }
@@ -311,6 +337,15 @@ public class ResponseHandler {
         if (message == null) {
             message = exception.getClass().getSimpleName();
         }
+        if (!providers.responseFilters().isEmpty()) {
+            try {
+                writeResponse(context, Response.status(statusCode).entity(message).build(), MediaType.TEXT_PLAIN,
+                        providers, OperationRegistry.selectedMethod(context));
+            } catch (Exception writingFailure) {
+                failMappedResponse(context, writingFailure);
+            }
+            return;
+        }
         context.response()
                 .setStatusCode(statusCode)
                 .putHeader("Content-Type", MediaType.TEXT_PLAIN)
@@ -322,11 +357,8 @@ public class ResponseHandler {
         try {
             OperationRegistry.invokeInRequestScope(context, () -> {
                 Response response = mapper.toResponse(failure);
-                if (response == null) {
-                    context.response().setStatusCode(204).end();
-                } else {
-                    writeResponse(context, response, errorEntityType(response), providers.jsonb());
-                }
+                if (response == null) response = Response.noContent().build();
+                writeResponse(context, response, errorEntityType(response), providers, OperationRegistry.selectedMethod(context));
             });
         } catch (Exception mapperFailure) {
             failMappedResponse(context, mapperFailure);

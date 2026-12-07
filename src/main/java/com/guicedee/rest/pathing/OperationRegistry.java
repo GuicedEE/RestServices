@@ -1,6 +1,7 @@
 package com.guicedee.rest.pathing;
 
 import com.google.inject.Inject;
+import com.guicedee.client.Environment;
 import com.guicedee.client.IGuiceContext;
 import com.guicedee.client.scopes.CallScoper;
 import com.guicedee.client.scopes.CallScopeProperties;
@@ -39,6 +40,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
     private static final String PATH_PARAMETERS = OperationRegistry.class.getName() + ".pathParameters";
     private static final String LOCATOR_POSITIONS = OperationRegistry.class.getName() + ".locatorPositions";
     static final String NEGOTIATED_MEDIA_TYPE = OperationRegistry.class.getName() + ".mediaType";
+    static final String APPLICATION_PATH = OperationRegistry.class.getName() + ".applicationPath";
 
     @Inject
     private Vertx vertx;
@@ -77,6 +79,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
         var application = JakartaWsScanner.discoverApplicationRoutes(packageFilter);
         var matcher = new RouteMatcher(application.resources());
         if (matcher.isEmpty() && application.mounts().isEmpty()) return builder;
+        String deploymentPath = PathHandler.normalizePath(Environment.getSystemPropertyOrEnvironment("REST_CONTEXT_PATH", "/"));
 
         var dispatcher = Router.router(vertx);
         dispatcher.route()
@@ -91,9 +94,16 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
                 context.response().setStatusCode(400).end();
                 return;
             }
+            var mount = application.mounts().stream().filter(candidate -> candidate.contains(path)
+                    && (decision == null || decision.providers() == candidate.providers())).findFirst();
+            if (decision == null && mount.isEmpty()) {
+                context.next();
+                return;
+            }
+            String applicationPath = mount.map(RestApplications.Mount::path).orElse(deploymentPath);
+            context.put(APPLICATION_PATH, PathHandler.appendPath(PathHandler.normalizePath(context.mountPoint()), applicationPath));
             if (decision == null) {
-                var mount = application.mounts().stream().filter(candidate -> candidate.contains(path)).findFirst();
-                if (mount.isEmpty() || !mapRoutingFailure(context, 404, null, mount.get().providers())) {
+                if (!mapRoutingFailure(context, 404, null, mount.get().providers())) {
                     context.next();
                 }
             } else {
@@ -101,6 +111,17 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
             }
         });
         return builder;
+    }
+
+    static Method selectedMethod(RoutingContext context) {
+        RouteMatcher.Selection selection = context.get(SELECTION);
+        return selection == null || selection.match().route().locator() ? null : selection.match().route().method();
+    }
+
+    static Class<?> selectedResource(RoutingContext context) {
+        RouteMatcher.Selection selection = context.get(SELECTION);
+        return selection == null || selection.match().route().locator() ? null
+                : selection.match().route().resource().getResourceClass();
     }
 
     private static void applyDecision(RoutingContext context, RouteMatcher.Decision decision, Router dispatcher) {
