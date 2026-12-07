@@ -15,6 +15,7 @@ public class ConsumesIntegrationTest {
 
     @BeforeAll
     void start() throws Exception {
+        IGuiceContext.registerModule(ConsumesResource.class);
         IGuiceContext.instance().inject();
         TestServerReady.waitForServer();
         client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
