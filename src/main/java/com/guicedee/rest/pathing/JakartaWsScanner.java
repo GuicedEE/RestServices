@@ -43,21 +43,33 @@ public class JakartaWsScanner {
 
     /** Discovers resource registrations with their Jakarta REST application paths. */
     public static List<ResourceInfo> discoverResources(String packageFilter) {
+        return discoverApplicationRoutes(packageFilter).resources();
+    }
+
+    static ApplicationRoutes discoverApplicationRoutes(String packageFilter) {
         var discovered = discoverResourceClasses(null);
         List<ResourceInfo> registrations;
+        List<RestApplications.Mount> mounts;
         if (RestApplications.configuredApplicationName().isEmpty()
                 && discovered.stream().noneMatch(RestApplications::isApplication)) {
-            var providerTypes = JsonbResolvers.discover();
+            var providerTypes = RestProviders.discover();
             registrations = discovered.stream().filter(type -> matchesPackage(type.getPackageName(), packageFilter))
-                    .map(type -> getResourceInfo(type, JsonbResolvers.implicit(providerTypes, type))).toList();
+                    .map(type -> getResourceInfo(type, RestProviders.implicit(providerTypes, type))).toList();
+            mounts = List.of();
         } else {
-            registrations = IGuiceContext.get(RestApplications.class).resources().stream()
+            var applications = IGuiceContext.get(RestApplications.class);
+            registrations = applications.resources().stream()
                     .filter(resource -> matchesPackage(resource.getResourceClass().getPackageName(), packageFilter))
                     .toList();
+            mounts = applications.mounts();
         }
         String context = PathHandler.normalizePath(Environment.getSystemPropertyOrEnvironment("REST_CONTEXT_PATH", "/"));
-        return context.equals("/") ? registrations : registrations.stream().map(resource -> resource.atContext(context)).toList();
+        return context.equals("/") ? new ApplicationRoutes(registrations, mounts) : new ApplicationRoutes(
+                registrations.stream().map(resource -> resource.atContext(context)).toList(),
+                mounts.stream().map(mount -> mount.atContext(context)).toList());
     }
+
+    record ApplicationRoutes(List<ResourceInfo> resources, List<RestApplications.Mount> mounts) {}
 
     private static boolean matchesPackage(String name, String filter) {
         if (filter == null || filter.isEmpty()) return true;
@@ -170,14 +182,14 @@ public class JakartaWsScanner {
      * @return The resource information used for registration and invocation
      */
     public static ResourceInfo getResourceInfo(Class<?> resourceClass) {
-        return getResourceInfo(resourceClass, JsonbResolvers.EMPTY);
+        return getResourceInfo(resourceClass, RestProviders.EMPTY);
     }
 
-    static ResourceInfo getResourceInfo(Class<?> resourceClass, JsonbResolvers resolvers) {
+    static ResourceInfo getResourceInfo(Class<?> resourceClass, RestProviders providers) {
         String basePath = PathHandler.getBasePath(resourceClass);
         List<Method> resourceMethods = scanForResourceMethods(resourceClass);
 
-        return new ResourceInfo(resourceClass, basePath, resourceMethods, null, null, resolvers);
+        return new ResourceInfo(resourceClass, basePath, resourceMethods, null, null, providers);
     }
 
     /**
@@ -189,7 +201,7 @@ public class JakartaWsScanner {
         private final List<Method> resourceMethods;
         private final Class<?> applicationClass;
         private final Object singleton;
-        private final JsonbResolvers jsonbResolvers;
+        private final RestProviders providers;
 
         /**
          * Creates a new resource info object.
@@ -199,22 +211,22 @@ public class JakartaWsScanner {
          * @param resourceMethods The methods annotated with HTTP verbs
          */
         public ResourceInfo(Class<?> resourceClass, String basePath, List<Method> resourceMethods) {
-            this(resourceClass, basePath, resourceMethods, null, null, JsonbResolvers.EMPTY);
+            this(resourceClass, basePath, resourceMethods, null, null, RestProviders.EMPTY);
         }
 
         ResourceInfo(Class<?> resourceClass, String basePath, List<Method> resourceMethods,
-                     Class<?> applicationClass, Object singleton, JsonbResolvers jsonbResolvers) {
+                     Class<?> applicationClass, Object singleton, RestProviders providers) {
             this.resourceClass = resourceClass;
             this.basePath = basePath;
             this.resourceMethods = resourceMethods;
             this.applicationClass = applicationClass;
             this.singleton = singleton;
-            this.jsonbResolvers = jsonbResolvers;
+            this.providers = providers;
         }
 
         private ResourceInfo atContext(String context) {
             return new ResourceInfo(resourceClass, PathHandler.appendPath(context, basePath), resourceMethods,
-                    applicationClass, singleton, jsonbResolvers);
+                    applicationClass, singleton, providers);
         }
 
         /**
@@ -250,7 +262,11 @@ public class JakartaWsScanner {
         }
 
         JsonbResolvers jsonbResolvers() {
-            return jsonbResolvers;
+            return providers.jsonb();
+        }
+
+        RestProviders providers() {
+            return providers;
         }
     }
 }

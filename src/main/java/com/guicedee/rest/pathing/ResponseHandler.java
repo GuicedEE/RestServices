@@ -7,6 +7,7 @@ import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.ext.web.RoutingContext;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.MultivaluedMap;
 import jakarta.ws.rs.core.Response;
@@ -14,9 +15,10 @@ import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.ObjectMapper;
 
 import java.lang.reflect.Method;
-import java.lang.reflect.ParameterizedType;
-import java.lang.reflect.Type;
+import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.guicedee.modules.services.jsonrepresentation.ObjectBinderKeys.DefaultObjectMapper;
@@ -39,10 +41,10 @@ public class ResponseHandler {
      * @param method The resource method
      */
     public static void processResponse(RoutingContext context, Object result, Method method) {
-        processResponse(context, result, method, JsonbResolvers.EMPTY);
+        processResponse(context, result, method, RestProviders.EMPTY);
     }
 
-    static void processResponse(RoutingContext context, Object result, Method method, JsonbResolvers resolvers) {
+    static void processResponse(RoutingContext context, Object result, Method method, RestProviders providers) {
         if (result == null) {
             context.response().setStatusCode(204).end();
             return;
@@ -55,9 +57,9 @@ public class ResponseHandler {
             future.onComplete(ar -> {
                 if (completed.compareAndSet(false, true)) {
                     if (ar.succeeded()) {
-                        processResponse(context, ar.result(), method, resolvers);
+                        processResponse(context, ar.result(), method, providers);
                     } else {
-                        handleException(context, ar.cause());
+                        handleException(context, ar.cause(), providers);
                     }
                 }
             });
@@ -88,13 +90,13 @@ public class ResponseHandler {
                             item -> {
                                 // Definitive END (success) — process the resolved value and write the response
                                 if (completed.compareAndSet(false, true)) {
-                                    processResponse(context, item, method, resolvers);
+                                    processResponse(context, item, method, providers);
                                 }
                             },
                             failure -> {
                                 // Definitive END (failure) — write the error response
                                 if (completed.compareAndSet(false, true)) {
-                                    handleException(context, failure);
+                                    handleException(context, failure, providers);
                                 }
                             });
 
@@ -112,50 +114,11 @@ public class ResponseHandler {
             return;
         }
 
-        // Handle JAX-RS Response directly (and avoid RuntimeDelegate usage)
-        if (result instanceof Response) {
-            Response jaxrs = (Response) result;
-
-            // Status
-            int status = jaxrs.getStatus();
-            context.response().setStatusCode(status);
-
-            // Headers
-            MultivaluedMap<String, Object> headers = jaxrs.getHeaders();
-            if (headers != null) {
-                headers.forEach((name, values) -> {
-                    if (values != null) {
-                        // According to HTTP spec, multiple header values can be joined by comma
-                        String joined = values.stream()
-                                .map(String::valueOf)
-                                .reduce((a, b) -> a + "," + b)
-                                .orElse("");
-                        if (!joined.isEmpty()) {
-                            context.response().putHeader(name, joined);
-                        }
-                    }
-                });
-            }
-
-            // Content-Type (prefer entity-specific media type if present)
-            String contentType =
-                    jaxrs.getMediaType() != null ? jaxrs.getMediaType().toString() : getContentType(context, method);
-            if (contentType != null && !contentType.isEmpty()) {
-                context.response().putHeader("Content-Type", contentType);
-            }
-
-            // Entity
-            Object entity = jaxrs.getEntity();
-            if (entity == null) {
-                context.response().end();
-            } else {
-                try {
-                    byte[] responseBody = convertToResponseBody(
-                            entity, contentType != null ? contentType : MediaType.APPLICATION_JSON, resolvers);
-                    context.response().end(Buffer.buffer(responseBody));
-                } catch (Exception e) {
-                    handleException(context, e);
-                }
+        if (result instanceof Response response) {
+            try {
+                writeResponse(context, response, getContentType(context, method), providers.jsonb());
+            } catch (Exception failure) {
+                handleException(context, failure, providers);
             }
             return;
         }
@@ -175,15 +138,34 @@ public class ResponseHandler {
         // Get the content type
         String contentType = getContentType(context, method);
 
-        // Set the content type header
-        context.response().putHeader("Content-Type", contentType);
-
-        // Convert the result to a response body
         try {
-            byte[] responseBody = convertToResponseBody(result, contentType, resolvers);
-            context.response().setStatusCode(200).end(Buffer.buffer(responseBody));
+            byte[] responseBody = convertToResponseBody(result, contentType, providers.jsonb());
+            context.response().setStatusCode(200).putHeader("Content-Type", contentType).end(Buffer.buffer(responseBody));
         } catch (Exception e) {
-            handleException(context, e);
+            handleException(context, e, providers);
+        }
+    }
+
+    private static void writeResponse(RoutingContext context, Response response, String fallbackType, JsonbResolvers resolvers) {
+        var media = response.getMediaType();
+        String contentType = media == null ? fallbackType : media.toString();
+        Object entity = response.getEntity();
+        byte[] body = entity == null ? null : convertToResponseBody(entity, contentType, resolvers);
+        var target = context.response().setStatusCode(response.getStatus());
+        MultivaluedMap<String, Object> headers = response.getHeaders();
+        if (headers != null) {
+            headers.forEach((name, values) -> {
+                if (values != null) {
+                    String joined = String.join(",", values.stream().map(String::valueOf).toList());
+                    if (!joined.isEmpty()) target.putHeader(name, joined);
+                }
+            });
+        }
+        if (contentType != null && !contentType.isEmpty()) target.putHeader("Content-Type", contentType);
+        if (body == null) {
+            target.end();
+        } else {
+            target.end(Buffer.buffer(body));
         }
     }
 
@@ -289,6 +271,35 @@ public class ResponseHandler {
      * @param exception The exception
      */
     public static void handleException(RoutingContext context, Throwable exception) {
+        handleException(context, exception, RestProviders.EMPTY);
+    }
+
+    static void handleException(RoutingContext context, Throwable exception, RestProviders providers) {
+        if (context.response().ended() || context.response().closed()) return;
+        if (context.response().headWritten()) {
+            context.response().end();
+            return;
+        }
+
+        Throwable failure = exception;
+        while ((failure instanceof InvocationTargetException || failure instanceof CompletionException
+                || failure instanceof ExecutionException) && failure.getCause() != null && failure.getCause() != failure) {
+            failure = failure.getCause();
+        }
+        if (failure instanceof WebApplicationException webFailure && webFailure.getResponse().hasEntity()) {
+            try {
+                writeResponse(context, webFailure.getResponse(), errorEntityType(webFailure.getResponse()), providers.jsonb());
+            } catch (Exception writingFailure) {
+                failMappedResponse(context, writingFailure);
+            }
+            return;
+        }
+        var mapper = providers.exceptions().find(failure.getClass());
+        if (mapper != null) {
+            writeMappedResponse(context, failure, providers, mapper);
+            return;
+        }
+
         // Get the status code for the exception
         int statusCode = ExceptionStatusMapper.getStatusCode(exception);
 
@@ -296,10 +307,6 @@ public class ResponseHandler {
                 "Error handling request: " + context.request().method() + " "
                         + context.request().path(),
                 exception);
-        // Set the status code and end the response
-        if (context.response().ended() || context.response().closed()) {
-            return;
-        }
         String message = exception.getMessage();
         if (message == null) {
             message = exception.getClass().getSimpleName();
@@ -308,5 +315,37 @@ public class ResponseHandler {
                 .setStatusCode(statusCode)
                 .putHeader("Content-Type", MediaType.TEXT_PLAIN)
                 .end(message);
+    }
+
+    static void writeMappedResponse(RoutingContext context, Throwable failure, RestProviders providers,
+                                    ExceptionMappers.Registration mapper) {
+        try {
+            OperationRegistry.invokeInRequestScope(context, () -> {
+                Response response = mapper.toResponse(failure);
+                if (response == null) {
+                    context.response().setStatusCode(204).end();
+                } else {
+                    writeResponse(context, response, errorEntityType(response), providers.jsonb());
+                }
+            });
+        } catch (Exception mapperFailure) {
+            failMappedResponse(context, mapperFailure);
+        }
+    }
+
+    private static String errorEntityType(Response response) {
+        return switch (response.getEntity()) {
+            case null -> null;
+            case String ignored -> MediaType.TEXT_PLAIN;
+            case byte[] ignored -> MediaType.APPLICATION_OCTET_STREAM;
+            default -> MediaType.APPLICATION_JSON;
+        };
+    }
+
+    private static void failMappedResponse(RoutingContext context, Exception failure) {
+        log.error("Failed to write a REST error response", failure);
+        if (context.response().ended() || context.response().closed()) return;
+        if (!context.response().headWritten()) context.response().setStatusCode(500);
+        context.response().end();
     }
 }

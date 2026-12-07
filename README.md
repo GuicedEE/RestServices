@@ -138,6 +138,8 @@ Set `REST_CONTEXT_PATH` when the application has a public deployment prefix. For
 
 Set `REST_APPLICATION_CLASS` to register an explicit Jakarta REST `Application` and `REST_APPLICATION_PATH` to choose its mount path. The application supplies its resource classes and singletons.
 
+Register an `ExceptionMapper<E>` with the application to customize routing errors and exceptions from resources. Include the mapper in `Application.getClasses()` or `Application.getSingletons()` when the application supplies an explicit registration list. Implicit discovery uses `@Provider` in the same deployment. Guiced selects the closest exception type, then the lowest `@Priority` value among mappers for that type.
+
 `ClientBuilder.newClient()` uses the RESTEasy client shipped with this module. Guiced supplies the Jakarta REST runtime delegate, including URI and link builders. REST resources run on Vert.x.
 
 ### Opting a JSON entity into JSON-B

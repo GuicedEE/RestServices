@@ -8,6 +8,7 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.core.Application;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -17,6 +18,7 @@ import java.util.Objects;
 @Singleton
 final class RestApplications {
     private final List<JakartaWsScanner.ResourceInfo> resources;
+    private final List<Mount> mounts;
 
     RestApplications() {
         var discovered = JakartaWsScanner.discoverResourceClasses(null);
@@ -26,8 +28,9 @@ final class RestApplications {
         for (var type : discovered) {
             if (isApplication(type)) applications.add(type.asSubclass(Application.class));
         }
-        var providerTypes = JsonbResolvers.discover();
+        var providerTypes = RestProviders.discover();
         var registered = new ArrayList<JakartaWsScanner.ResourceInfo>();
+        var mounted = new ArrayList<Mount>();
         var claimed = new HashSet<Class<?>>();
 
         for (var type : applications) {
@@ -42,35 +45,52 @@ final class RestApplications {
             String prefix = type == explicitApplication
                     ? Environment.getSystemPropertyOrEnvironment("REST_APPLICATION_PATH", "/")
                     : type.getAnnotation(ApplicationPath.class).value();
+            RestProviders providers;
             if (classes.isEmpty() && singletons.isEmpty()) {
-                var resolvers = JsonbResolvers.implicit(providerTypes, type);
+                providers = RestProviders.implicit(providerTypes, type);
                 for (var resource : candidates) {
-                    registered.add(registration(resource, type, prefix, null, resolvers));
+                    registered.add(registration(resource, type, prefix, null, providers));
                 }
             } else {
                 var explicit = new LinkedHashMap<Class<?>, Object>();
                 classes.forEach(resource -> explicit.put(resource, null));
                 singletons.forEach(singleton -> explicit.put(singleton.getClass(), singleton));
-                var resolvers = JsonbResolvers.explicit(explicit);
+                providers = RestProviders.registered(explicit);
                 explicit.forEach((resource, singleton) -> {
                     if (resource.isAnnotationPresent(Path.class)) {
                         claimed.add(resource);
-                        registered.add(registration(resource, type, prefix, singleton, resolvers));
+                        registered.add(registration(resource, type, prefix, singleton, providers));
                     }
                 });
             }
+            mounted.add(new Mount(PathHandler.normalizePath(prefix), providers));
         }
 
         for (var resource : discovered) {
             if (!claimed.contains(resource) && !applications.contains(resource)) {
-                registered.add(JakartaWsScanner.getResourceInfo(resource, JsonbResolvers.implicit(providerTypes, resource)));
+                registered.add(JakartaWsScanner.getResourceInfo(resource, RestProviders.implicit(providerTypes, resource)));
             }
         }
         resources = List.copyOf(registered);
+        mounts = mounted.stream().sorted(Comparator.comparingInt((Mount mount) -> mount.path().length()).reversed()).toList();
     }
 
     List<JakartaWsScanner.ResourceInfo> resources() {
         return resources;
+    }
+
+    List<Mount> mounts() {
+        return mounts;
+    }
+
+    record Mount(String path, RestProviders providers) {
+        Mount atContext(String context) {
+            return new Mount(PathHandler.normalizePath(PathHandler.appendPath(context, path)), providers);
+        }
+
+        boolean contains(String requestPath) {
+            return path.equals("/") || requestPath.equals(path) || requestPath.startsWith(path + "/");
+        }
     }
 
     static boolean isApplication(Class<?> type) {
@@ -100,9 +120,9 @@ final class RestApplications {
     }
 
     private static JakartaWsScanner.ResourceInfo registration(Class<?> type, Class<?> application,
-                                                              String prefix, Object singleton, JsonbResolvers resolvers) {
+                                                              String prefix, Object singleton, RestProviders providers) {
         String basePath = PathHandler.appendPath(PathHandler.normalizePath(prefix), type.getAnnotation(Path.class).value());
         return new JakartaWsScanner.ResourceInfo(type, basePath, JakartaWsScanner.scanForResourceMethods(type),
-                application, singleton, resolvers);
+                application, singleton, providers);
     }
 }

@@ -9,7 +9,6 @@ import jakarta.ws.rs.Priorities;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.ext.ContextResolver;
-import jakarta.ws.rs.ext.Provider;
 
 import java.util.Arrays;
 import java.util.Comparator;
@@ -26,16 +25,6 @@ final class JsonbResolvers {
 
     private JsonbResolvers(List<Resolver> resolvers) {
         this.resolvers = resolvers;
-    }
-
-    static List<Class<?>> discover() {
-        return Discovery.annotatedClasses(Provider.class).stream().filter(JsonbResolvers::isResolver).toList();
-    }
-
-    static JsonbResolvers implicit(List<Class<?>> discovered, Class<?> deployment) {
-        return new JsonbResolvers(discovered.stream()
-                .filter(type -> RestApplications.sameDeployment(deployment, type))
-                .map(type -> new Resolver(type, null)).toList());
     }
 
     static JsonbResolvers explicit(Map<Class<?>, Object> registrations) {

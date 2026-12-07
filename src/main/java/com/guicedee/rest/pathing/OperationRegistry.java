@@ -10,6 +10,11 @@ import com.guicedee.vertx.web.spi.VertxRouterConfigurator;
 import io.vertx.core.Vertx;
 import io.vertx.ext.web.Router;
 import io.vertx.ext.web.RoutingContext;
+import jakarta.ws.rs.NotAcceptableException;
+import jakarta.ws.rs.NotAllowedException;
+import jakarta.ws.rs.NotFoundException;
+import jakarta.ws.rs.NotSupportedException;
+import jakarta.ws.rs.core.Response;
 
 import java.lang.reflect.Method;
 import java.util.HashSet;
@@ -69,8 +74,9 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
      */
     @Override
     public Router builder(Router builder) {
-        var matcher = new RouteMatcher(JakartaWsScanner.discoverResources(packageFilter));
-        if (matcher.isEmpty()) return builder;
+        var application = JakartaWsScanner.discoverApplicationRoutes(packageFilter);
+        var matcher = new RouteMatcher(application.resources());
+        if (matcher.isEmpty() && application.mounts().isEmpty()) return builder;
 
         var dispatcher = Router.router(vertx);
         dispatcher.route()
@@ -78,14 +84,18 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
                 .handler(context -> dispatch(context, dispatcher));
         builder.route().handler(context -> {
             RouteMatcher.Decision decision;
+            String path = RouteMatcher.requestPath(context);
             try {
-                decision = matcher.select(context);
+                decision = matcher.select(context, path);
             } catch (IllegalArgumentException malformed) {
                 context.response().setStatusCode(400).end();
                 return;
             }
             if (decision == null) {
-                context.next();
+                var mount = application.mounts().stream().filter(candidate -> candidate.contains(path)).findFirst();
+                if (mount.isEmpty() || !mapRoutingFailure(context, 404, null, mount.get().providers())) {
+                    context.next();
+                }
             } else {
                 applyDecision(context, decision, dispatcher);
             }
@@ -96,8 +106,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
     private static void applyDecision(RoutingContext context, RouteMatcher.Decision decision, Router dispatcher) {
         var selected = decision.selection();
         if (selected == null) {
-            if (decision.allow() != null) context.response().putHeader("Allow", decision.allow());
-            context.response().setStatusCode(decision.status()).end();
+            endRoutingDecision(context, decision.status(), decision.allow(), decision.providers());
             return;
         }
 
@@ -115,6 +124,27 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
             }
         }
         dispatcher.handleContext(context);
+    }
+
+    private static void endRoutingDecision(RoutingContext context, int status, String allow, RestProviders providers) {
+        if (status != 200 && mapRoutingFailure(context, status, allow, providers)) return;
+        if (allow != null) context.response().putHeader("Allow", allow);
+        context.response().setStatusCode(status).end();
+    }
+
+    private static boolean mapRoutingFailure(RoutingContext context, int status, String allow, RestProviders providers) {
+        if (providers.exceptions().isEmpty()) return false;
+        var failure = switch (status) {
+            case 404 -> new NotFoundException();
+            case 405 -> new NotAllowedException(Response.status(405).header("Allow", allow).build());
+            case 406 -> new NotAcceptableException();
+            case 415 -> new NotSupportedException();
+            default -> throw new IllegalArgumentException("Unexpected routing failure " + status);
+        };
+        var mapper = providers.exceptions().find(failure.getClass());
+        if (mapper == null) return false;
+        ResponseHandler.writeMappedResponse(context, failure, providers, mapper);
+        return true;
     }
 
     private void authenticate(RoutingContext context) {
@@ -155,6 +185,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
 
     private void locate(RoutingContext context, RouteMatcher.Selection selection, Router dispatcher) {
         var route = selection.match().route();
+        var providers = route.resource().providers();
         String remaining = selection.match().path().remaining();
         Set<LocatorPosition> positions = context.get(LOCATOR_POSITIONS);
         if (positions == null) {
@@ -162,35 +193,35 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
             context.put(LOCATOR_POSITIONS, positions);
         }
         if (!positions.add(new LocatorPosition(route.resource().getResourceClass(), remaining, route.method()))) {
-            context.response().setStatusCode(404).end();
+            endRoutingDecision(context, 404, null, providers);
             return;
         }
 
         vertx.runOnContext(ignored -> {
             try {
-                inRequestScope(context, () -> {
+                invokeInRequestScope(context, () -> {
                     Object[] parameters = ParameterExtractor.extractParameters(
                             route.method(), context, route.resource().jsonbResolvers());
                     Object instance = route.method().invoke(route.resource().getResourceInstance(), parameters);
                     if (instance instanceof Class<?> type) instance = IGuiceContext.get(type);
                     if (instance == null) {
-                        context.response().setStatusCode(404).end();
+                        endRoutingDecision(context, 404, null, providers);
                         return;
                     }
                     var type = instance.getClass();
                     var resource = new JakartaWsScanner.ResourceInfo(type, "/",
                             JakartaWsScanner.scanForResourceMethods(type), route.resource().getApplicationClass(),
-                            instance, route.resource().jsonbResolvers());
+                            instance, providers);
                     var decision = new RouteMatcher(List.of(resource)).select(context, remaining);
                     if (decision == null) {
-                        context.response().setStatusCode(404).end();
+                        endRoutingDecision(context, 404, null, providers);
                     } else {
                         applyDecision(context, decision, dispatcher);
                     }
                 });
             } catch (Throwable failure) {
                 logger.error("Error invoking subresource locator", failure);
-                ResponseHandler.handleException(context, failure);
+                ResponseHandler.handleException(context, failure, providers);
             }
         });
     }
@@ -242,7 +273,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
         vertx.runOnContext(v -> {
             try (var ignored = GuicedTelemetry.makeCurrent(span)) {
                 try {
-                    inRequestScope(context, () -> {
+                    invokeInRequestScope(context, () -> {
                         logger.trace(
                                 "Executing method: {} on class: {}",
                                 method.getName(),
@@ -268,17 +299,17 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
                         if (result instanceof io.smallrye.mutiny.Uni<?> uni) {
                             result = GuicedTelemetry.withSpan(span, uni);
                         }
-                        ResponseHandler.processResponse(context, result, method, resourceInfo.jsonbResolvers());
+                        ResponseHandler.processResponse(context, result, method, resourceInfo.providers());
                     });
                 } catch (Throwable e) {
                     logger.error("Error handling request", e);
-                    ResponseHandler.handleException(context, e);
+                    ResponseHandler.handleException(context, e, resourceInfo.providers());
                 }
             }
         });
     }
 
-    private static void inRequestScope(RoutingContext context, ScopedAction action) throws Exception {
+    static void invokeInRequestScope(RoutingContext context, ScopedAction action) throws Exception {
         CallScoper scoper = IGuiceContext.get(CallScoper.class);
         boolean started = !scoper.isStartedScope();
         if (started) scoper.enter();
@@ -297,7 +328,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
     }
 
     @FunctionalInterface
-    private interface ScopedAction {
+    interface ScopedAction {
         void run() throws Exception;
     }
 }

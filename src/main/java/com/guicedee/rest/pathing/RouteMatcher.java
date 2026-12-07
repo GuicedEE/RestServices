@@ -40,7 +40,7 @@ final class RouteMatcher {
         return routes.isEmpty();
     }
 
-    Decision select(RoutingContext context) {
+    static String requestPath(RoutingContext context) {
         String path = RouteTemplate.requestPath(context.normalizedPath());
         if (context.mountPoint() != null) {
             String mount = PathHandler.normalizePath(context.mountPoint());
@@ -48,7 +48,7 @@ final class RouteMatcher {
                 path = path.length() == mount.length() ? "/" : path.substring(mount.length());
             }
         }
-        return select(context, path);
+        return path;
     }
 
     Decision select(RoutingContext context, String path) {
@@ -62,7 +62,8 @@ final class RouteMatcher {
         }
         if (candidates.isEmpty()) return null;
         var first = candidates.getFirst();
-        if (first.route().locator()) return new Decision(new Selection(first, null, null), 0, null);
+        if (first.route().locator()) return Decision.selected(new Selection(first, null, null));
+        var providers = first.route().resource().providers();
 
         HttpMethod method = context.request().method();
         var methods = methods(candidates, method);
@@ -72,7 +73,7 @@ final class RouteMatcher {
             for (var candidate : candidates) allowed.add(candidate.route().verb().name());
             if (allowed.contains("GET")) allowed.add("HEAD");
             allowed.add("OPTIONS");
-            return new Decision(null, method.equals(HttpMethod.OPTIONS) ? 200 : 405, String.join(", ", allowed));
+            return new Decision(null, method.equals(HttpMethod.OPTIONS) ? 200 : 405, String.join(", ", allowed), providers);
         }
 
         String contentType = context.request().getHeader("Content-Type");
@@ -94,8 +95,8 @@ final class RouteMatcher {
             var selection = new Selection(candidate, consumed, produced);
             if (best == null || MEDIA_ORDER.compare(selection, best) > 0) best = selection;
         }
-        if (best == null) return new Decision(null, consumes ? 406 : 415, null);
-        return new Decision(best, 0, null);
+        if (best == null) return new Decision(null, consumes ? 406 : 415, null, providers);
+        return Decision.selected(best);
     }
 
     private static List<PathMatch> methods(List<PathMatch> candidates, HttpMethod verb) {
@@ -110,5 +111,9 @@ final class RouteMatcher {
     }
     record PathMatch(Route route, RouteTemplate.Match path) {}
     record Selection(PathMatch match, RouteMediaTypes.Match consumed, RouteMediaTypes.Match produced) {}
-    record Decision(Selection selection, int status, String allow) {}
+    record Decision(Selection selection, int status, String allow, RestProviders providers) {
+        static Decision selected(Selection selection) {
+            return new Decision(selection, 0, null, selection.match().route().resource().providers());
+        }
+    }
 }
