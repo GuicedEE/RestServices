@@ -195,7 +195,8 @@ public class ResponseHandler {
      * @return The selected content type
      */
     private static String getContentType(RoutingContext context, Method method) {
-        String negotiated = context.getAcceptableContentType();
+        String negotiated = context.get(OperationRegistry.NEGOTIATED_MEDIA_TYPE);
+        if (negotiated == null) negotiated = context.getAcceptableContentType();
         if (negotiated != null && !negotiated.contains("*")) return negotiated;
         if (method.isAnnotationPresent(Produces.class)) {
             Produces produces = method.getAnnotation(Produces.class);

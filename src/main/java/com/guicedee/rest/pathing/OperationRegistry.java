@@ -8,19 +8,14 @@ import com.guicedee.client.scopes.CallScopeSource;
 import com.guicedee.telemetry.GuicedTelemetry;
 import com.guicedee.vertx.web.spi.VertxRouterConfigurator;
 import io.vertx.core.Vertx;
-import io.vertx.core.http.HttpMethod;
-import io.vertx.ext.web.Route;
 import io.vertx.ext.web.Router;
 import io.vertx.ext.web.RoutingContext;
-import io.vertx.ext.web.handler.AuthenticationHandler;
-import jakarta.ws.rs.Produces;
-import jakarta.ws.rs.core.MediaType;
 
 import java.lang.reflect.Method;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.apache.logging.log4j.LogManager;
@@ -35,7 +30,10 @@ import org.apache.logging.log4j.Logger;
  */
 public class OperationRegistry implements VertxRouterConfigurator<OperationRegistry> {
     private static final Logger logger = LogManager.getLogger(OperationRegistry.class);
-    private final Set<String> registeredRoutes = new HashSet<>();
+    private static final String SELECTION = OperationRegistry.class.getName() + ".selection";
+    private static final String PATH_PARAMETERS = OperationRegistry.class.getName() + ".pathParameters";
+    private static final String LOCATOR_POSITIONS = OperationRegistry.class.getName() + ".locatorPositions";
+    static final String NEGOTIATED_MEDIA_TYPE = OperationRegistry.class.getName() + ".mediaType";
 
     @Inject
     private Vertx vertx;
@@ -71,120 +69,133 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
      */
     @Override
     public Router builder(Router builder) {
-        for (var resource : JakartaWsScanner.discoverResources(packageFilter)) {
-            registerResourceClass(builder, resource);
-        }
+        var matcher = new RouteMatcher(JakartaWsScanner.discoverResources(packageFilter));
+        if (matcher.isEmpty()) return builder;
 
+        var dispatcher = Router.router(vertx);
+        dispatcher.route()
+                .handler(this::authenticate)
+                .handler(context -> dispatch(context, dispatcher));
+        builder.route().handler(context -> {
+            RouteMatcher.Decision decision;
+            try {
+                decision = matcher.select(context);
+            } catch (IllegalArgumentException malformed) {
+                context.response().setStatusCode(400).end();
+                return;
+            }
+            if (decision == null) {
+                context.next();
+            } else {
+                applyDecision(context, decision, dispatcher);
+            }
+        });
         return builder;
     }
 
-    /**
-     * Registers every resource method from the provided resource class.
-     *
-     * @param router        The router to register with
-     * @param resourceInfo The resource registration
-     */
-    private void registerResourceClass(Router router, JakartaWsScanner.ResourceInfo resourceInfo) {
-        try {
-            // Register each resource method
-            // Reflection order is unspecified. Register the most literal paths first so
-            // /buckets wins over /{resource} before any path-parameter conversion occurs.
-            List<Method> methods = resourceInfo.getResourceMethods().stream()
-                    .sorted(Comparator.comparingInt((Method method) -> PathHandler.getFullPath(resourceInfo.getBasePath(), method)
-                                    .replaceAll("\\{[^}]+\\}", "")
-                                    .length())
-                            .reversed()
-                            .thenComparing(Method::toGenericString))
-                    .toList();
-            for (Method method : methods) {
-                registerResourceMethod(router, resourceInfo, method);
-            }
-        } catch (Exception e) {
-            logger.error("Error registering resource class: " + resourceInfo.getResourceClass().getName(), e);
-        }
-    }
-
-    /**
-     * Registers a single resource method and binds the request handler.
-     *
-     * @param router       The router to register with
-     * @param resourceInfo The resource metadata
-     * @param method       The resource method to register
-     */
-    private void registerResourceMethod(Router router, JakartaWsScanner.ResourceInfo resourceInfo, Method method) {
-        try {
-            // Get HTTP method
-            HttpMethod httpMethod = HttpMethodHandler.getHttpMethod(method);
-            if (httpMethod == null) {
-                logger.warn("No HTTP method annotation found for method: " + method.getName());
-                return;
-            }
-
-            // Get full path
-            String fullPath = PathHandler.getFullPath(resourceInfo.getBasePath(), method);
-
-            // Create a unique key for this route
-            String routeKey = httpMethod.name() + ":" + fullPath;
-
-            // Check if this route has already been registered
-            if (registeredRoutes.contains(routeKey)) {
-                logger.trace("Route already registered, skipping: " + httpMethod + " " + fullPath);
-                return;
-            }
-
-            logger.trace(
-                    "📡 Registering REST route: {} {} -> {}.{}()",
-                    httpMethod,
-                    fullPath,
-                    resourceInfo.getResourceClass().getSimpleName(),
-                    method.getName());
-
-            // Add to the set of registered routes
-            registeredRoutes.add(routeKey);
-
-            // Convert Jakarta WS path parameters {name} to Vert.x path parameters :name
-            String vertxPath = fullPath.replaceAll("\\{([^/]+?)\\}", ":$1");
-
-            // Create route
-            Route route = router.route(httpMethod, vertxPath);
-            Produces produces = method.getAnnotation(Produces.class);
-            if (produces == null) produces = resourceInfo.getResourceClass().getAnnotation(Produces.class);
-            if (produces != null) {
-                for (String value : produces.value()) {
-                    for (String mediaType : value.split(",")) registerProducedMediaType(route, mediaType.trim());
-                }
-            }
-
-            // When the resource requires authentication, run the configured authentication handler
-            // first so it can populate the routing context's user before the request is dispatched.
-            // If a secured resource has no authentication handler configured, handleRequest fails the
-            // request closed (401) because context.user() will be null.
-            AuthenticationHandler authenticationHandler =
-                    SecurityHandler.createAuthenticationHandler(resourceInfo.getResourceClass(), method);
-            if (authenticationHandler != null) {
-                route.handler(authenticationHandler);
-            }
-
-            ConsumedMediaTypes consumedMediaTypes = new ConsumedMediaTypes(resourceInfo.getResourceClass(), method);
-            route.handler(context -> handleRequest(context, resourceInfo, method, consumedMediaTypes));
-
-            logger.debug("✅ Registered route: " + httpMethod + " " + fullPath);
-        } catch (Exception e) {
-            logger.error("Error registering resource method: " + method.getName(), e);
-        }
-    }
-
-    private static void registerProducedMediaType(Route route, String value) {
-        MediaType mediaType = MediaType.valueOf(value);
-        if (!mediaType.getParameters().containsKey("qs")) {
-            route.produces(value);
+    private static void applyDecision(RoutingContext context, RouteMatcher.Decision decision, Router dispatcher) {
+        var selected = decision.selection();
+        if (selected == null) {
+            if (decision.allow() != null) context.response().putHeader("Allow", decision.allow());
+            context.response().setStatusCode(decision.status()).end();
             return;
         }
-        var parameters = new LinkedHashMap<>(mediaType.getParameters());
-        // qs is a server preference and does not constrain the request or appear in Content-Type.
-        parameters.remove("qs");
-        route.produces(new MediaType(mediaType.getType(), mediaType.getSubtype(), parameters).toString());
+
+        Map<String, String> parameters = context.get(PATH_PARAMETERS);
+        if (parameters == null) {
+            parameters = new LinkedHashMap<>();
+            context.put(PATH_PARAMETERS, parameters);
+        }
+        parameters.putAll(selected.match().path().parameters());
+        context.put(SELECTION, selected);
+        if (selected.produced() != null) {
+            var type = selected.produced().result();
+            if (!type.isWildcardType() && !type.isWildcardSubtype()) {
+                context.put(NEGOTIATED_MEDIA_TYPE, type.toString());
+            }
+        }
+        dispatcher.handleContext(context);
     }
+
+    private void authenticate(RoutingContext context) {
+        RouteMatcher.Selection selection = context.get(SELECTION);
+        var route = selection.match().route();
+        context.pathParams().putAll(context.get(PATH_PARAMETERS));
+        var handler = SecurityHandler.createAuthenticationHandler(route.resource().getResourceClass(), route.method());
+        if (handler == null) {
+            context.next();
+        } else {
+            handler.handle(context);
+        }
+    }
+
+    private void dispatch(RoutingContext context, Router dispatcher) {
+        RouteMatcher.Selection selection = context.get(SELECTION);
+        var route = selection.match().route();
+        if (!authorize(context, route.resource().getResourceClass(), route.method())) return;
+        if (route.locator()) {
+            locate(context, selection, dispatcher);
+        } else {
+            handleRequest(context, route.resource(), route.method());
+        }
+    }
+
+    private static boolean authorize(RoutingContext context, Class<?> resource, Method method) {
+        if (!SecurityHandler.requiresAuthentication(resource, method)) return true;
+        if (context.user() == null) {
+            context.response().setStatusCode(401).end("Authentication required");
+            return false;
+        }
+        if (!SecurityHandler.isAuthorized(context, resource, method)) {
+            context.response().setStatusCode(403).end("Not authorized");
+            return false;
+        }
+        return true;
+    }
+
+    private void locate(RoutingContext context, RouteMatcher.Selection selection, Router dispatcher) {
+        var route = selection.match().route();
+        String remaining = selection.match().path().remaining();
+        Set<LocatorPosition> positions = context.get(LOCATOR_POSITIONS);
+        if (positions == null) {
+            positions = new HashSet<>();
+            context.put(LOCATOR_POSITIONS, positions);
+        }
+        if (!positions.add(new LocatorPosition(route.resource().getResourceClass(), remaining, route.method()))) {
+            context.response().setStatusCode(404).end();
+            return;
+        }
+
+        vertx.runOnContext(ignored -> {
+            try {
+                inRequestScope(context, () -> {
+                    Object[] parameters = ParameterExtractor.extractParameters(
+                            route.method(), context, route.resource().jsonbResolvers());
+                    Object instance = route.method().invoke(route.resource().getResourceInstance(), parameters);
+                    if (instance instanceof Class<?> type) instance = IGuiceContext.get(type);
+                    if (instance == null) {
+                        context.response().setStatusCode(404).end();
+                        return;
+                    }
+                    var type = instance.getClass();
+                    var resource = new JakartaWsScanner.ResourceInfo(type, "/",
+                            JakartaWsScanner.scanForResourceMethods(type), route.resource().getApplicationClass(),
+                            instance, route.resource().jsonbResolvers());
+                    var decision = new RouteMatcher(List.of(resource)).select(context, remaining);
+                    if (decision == null) {
+                        context.response().setStatusCode(404).end();
+                    } else {
+                        applyDecision(context, decision, dispatcher);
+                    }
+                });
+            } catch (Throwable failure) {
+                logger.error("Error invoking subresource locator", failure);
+                ResponseHandler.handleException(context, failure);
+            }
+        });
+    }
+
+    private record LocatorPosition(Class<?> type, String path, Method method) {}
 
     /**
      * Executes the resource method and renders a response.
@@ -206,8 +217,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
     private void handleRequest(
             RoutingContext context,
             JakartaWsScanner.ResourceInfo resourceInfo,
-            Method method,
-            ConsumedMediaTypes consumedMediaTypes) {
+            Method method) {
         long startTime = System.currentTimeMillis();
         var span = GuicedTelemetry.startServerSpan(
                 context.request().method().name(),
@@ -229,79 +239,65 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
                     duration);
         });
 
-        // Check authentication and authorization
-        if (SecurityHandler.requiresAuthentication(resourceInfo.getResourceClass(), method)) {
-            if (context.user() == null) {
-                context.response().setStatusCode(401).end("Authentication required");
-                return;
-            }
-
-            if (!SecurityHandler.isAuthorized(context, resourceInfo.getResourceClass(), method)) {
-                context.response().setStatusCode(403).end("Not authorized");
-                return;
-            }
-        }
-
-        // Reject unsupported entities before parameter conversion or application invocation.
-        if (!consumedMediaTypes.accepts(context)) {
-            context.response().setStatusCode(415).end("Unsupported Media Type");
-            return;
-        }
-
         vertx.runOnContext(v -> {
             try (var ignored = GuicedTelemetry.makeCurrent(span)) {
-                CallScoper callScoper = null;
-                boolean started = false;
                 try {
-                    callScoper = IGuiceContext.get(CallScoper.class);
-                    if (!callScoper.isStartedScope()) {
-                        callScoper.enter();
-                        started = true;
-                    }
+                    inRequestScope(context, () -> {
+                        logger.trace(
+                                "Executing method: {} on class: {}",
+                                method.getName(),
+                                resourceInfo.getResourceClass().getName());
 
-                    CallScopeProperties props = IGuiceContext.get(CallScopeProperties.class);
-                    if (props.getSource() == null || props.getSource() == CallScopeSource.Unknown) {
-                        props.setSource(CallScopeSource.Rest);
-                    }
-                    props.getProperties().put("RoutingContext", context);
-                    props.getProperties().put("HttpServerRequest", context.request());
-                    props.getProperties().put("HttpServerResponse", context.response());
+                        // Extract parameters
+                        logger.trace("Extracting parameters for method: {}", method.getName());
+                        Object[] parameters = ParameterExtractor.extractParameters(method, context, resourceInfo.jsonbResolvers());
 
-                    logger.trace(
-                            "Executing method: {} on class: {}",
-                            method.getName(),
-                            resourceInfo.getResourceClass().getName());
+                        // Get resource instance
+                        Object instance = resourceInfo.getResourceInstance();
+                        logger.trace(
+                                "Resource instance: {}",
+                                instance != null ? instance.getClass().getName() : "null");
 
-                    // Extract parameters
-                    logger.trace("Extracting parameters for method: {}", method.getName());
-                    Object[] parameters = ParameterExtractor.extractParameters(method, context, resourceInfo.jsonbResolvers());
+                        // Invoke the method
+                        logger.trace("Invoking method: {}", method.getName());
+                        Object result = method.invoke(instance, parameters);
+                        logger.trace("Method execution completed, result: {}", result);
 
-                    // Get resource instance
-                    Object instance = resourceInfo.getResourceInstance();
-                    logger.trace(
-                            "Resource instance: {}",
-                            instance != null ? instance.getClass().getName() : "null");
-
-                    // Invoke the method
-                    logger.trace("Invoking method: {}", method.getName());
-                    Object result = method.invoke(instance, parameters);
-                    logger.trace("Method execution completed, result: {}", result);
-
-                    // Process the response
-                    logger.trace("Processing response");
-                    if (result instanceof io.smallrye.mutiny.Uni<?> uni) {
-                        result = GuicedTelemetry.withSpan(span, uni);
-                    }
-                    ResponseHandler.processResponse(context, result, method, resourceInfo.jsonbResolvers());
+                        // Process the response
+                        logger.trace("Processing response");
+                        if (result instanceof io.smallrye.mutiny.Uni<?> uni) {
+                            result = GuicedTelemetry.withSpan(span, uni);
+                        }
+                        ResponseHandler.processResponse(context, result, method, resourceInfo.jsonbResolvers());
+                    });
                 } catch (Throwable e) {
                     logger.error("Error handling request", e);
                     ResponseHandler.handleException(context, e);
-                } finally {
-                    if (started && callScoper != null) {
-                        callScoper.exit();
-                    }
                 }
             }
         });
+    }
+
+    private static void inRequestScope(RoutingContext context, ScopedAction action) throws Exception {
+        CallScoper scoper = IGuiceContext.get(CallScoper.class);
+        boolean started = !scoper.isStartedScope();
+        if (started) scoper.enter();
+        try {
+            var properties = IGuiceContext.get(CallScopeProperties.class);
+            if (properties.getSource() == null || properties.getSource() == CallScopeSource.Unknown) {
+                properties.setSource(CallScopeSource.Rest);
+            }
+            properties.getProperties().put("RoutingContext", context);
+            properties.getProperties().put("HttpServerRequest", context.request());
+            properties.getProperties().put("HttpServerResponse", context.response());
+            action.run();
+        } finally {
+            if (started) scoper.exit();
+        }
+    }
+
+    @FunctionalInterface
+    private interface ScopedAction {
+        void run() throws Exception;
     }
 }

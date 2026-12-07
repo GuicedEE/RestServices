@@ -136,6 +136,8 @@ GET /api/users/42
 `@ApplicationPath` is also respected and prepended to `@Path`.
 Set `REST_CONTEXT_PATH` when the application has a public deployment prefix. For example, a context path of `/service` and an application path of `/api` expose resources under `/service/api`.
 
+Set `REST_APPLICATION_CLASS` to register an explicit Jakarta REST `Application` and `REST_APPLICATION_PATH` to choose its mount path. The application supplies its resource classes and singletons.
+
 `ClientBuilder.newClient()` uses the RESTEasy client shipped with this module. Guiced supplies the Jakarta REST runtime delegate, including URI and link builders. REST resources run on Vert.x.
 
 ### Opting a JSON entity into JSON-B

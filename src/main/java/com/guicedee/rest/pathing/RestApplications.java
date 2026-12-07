@@ -1,6 +1,7 @@
 package com.guicedee.rest.pathing;
 
 import com.google.inject.Singleton;
+import com.guicedee.client.Environment;
 import com.guicedee.client.IGuiceContext;
 import jakarta.ws.rs.ApplicationPath;
 import jakarta.ws.rs.Path;
@@ -9,6 +10,7 @@ import jakarta.ws.rs.core.Application;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 
@@ -18,9 +20,12 @@ final class RestApplications {
 
     RestApplications() {
         var discovered = JakartaWsScanner.discoverResourceClasses(null);
-        var applications = discovered.stream().filter(RestApplications::isApplication)
-                .map(type -> type.asSubclass(Application.class))
-                .toList();
+        var explicitApplication = configuredApplication();
+        var applications = new LinkedHashSet<Class<? extends Application>>();
+        if (explicitApplication != null) applications.add(explicitApplication);
+        for (var type : discovered) {
+            if (isApplication(type)) applications.add(type.asSubclass(Application.class));
+        }
         var providerTypes = JsonbResolvers.discover();
         var registered = new ArrayList<JakartaWsScanner.ResourceInfo>();
         var claimed = new HashSet<Class<?>>();
@@ -34,7 +39,9 @@ final class RestApplications {
             var application = IGuiceContext.get(type);
             var classes = application.getClasses();
             var singletons = application.getSingletons();
-            String prefix = type.getAnnotation(ApplicationPath.class).value();
+            String prefix = type == explicitApplication
+                    ? Environment.getSystemPropertyOrEnvironment("REST_APPLICATION_PATH", "/")
+                    : type.getAnnotation(ApplicationPath.class).value();
             if (classes.isEmpty() && singletons.isEmpty()) {
                 var resolvers = JsonbResolvers.implicit(providerTypes, type);
                 for (var resource : candidates) {
@@ -68,6 +75,21 @@ final class RestApplications {
 
     static boolean isApplication(Class<?> type) {
         return Application.class.isAssignableFrom(type) && type.isAnnotationPresent(ApplicationPath.class);
+    }
+
+    static String configuredApplicationName() {
+        return Environment.getSystemPropertyOrEnvironment("REST_APPLICATION_CLASS", "").trim();
+    }
+
+    private static Class<? extends Application> configuredApplication() {
+        String name = configuredApplicationName();
+        if (name.isEmpty()) return null;
+        try {
+            var loader = Thread.currentThread().getContextClassLoader();
+            return Class.forName(name, false, loader).asSubclass(Application.class);
+        } catch (ClassNotFoundException | ClassCastException failure) {
+            throw new IllegalArgumentException("Invalid REST_APPLICATION_CLASS " + name, failure);
+        }
     }
 
     static boolean sameDeployment(Class<?> application, Class<?> resource) {

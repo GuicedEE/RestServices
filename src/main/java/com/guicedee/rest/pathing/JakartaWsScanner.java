@@ -45,7 +45,8 @@ public class JakartaWsScanner {
     public static List<ResourceInfo> discoverResources(String packageFilter) {
         var discovered = discoverResourceClasses(null);
         List<ResourceInfo> registrations;
-        if (discovered.stream().noneMatch(RestApplications::isApplication)) {
+        if (RestApplications.configuredApplicationName().isEmpty()
+                && discovered.stream().noneMatch(RestApplications::isApplication)) {
             var providerTypes = JsonbResolvers.discover();
             registrations = discovered.stream().filter(type -> matchesPackage(type.getPackageName(), packageFilter))
                     .map(type -> getResourceInfo(type, JsonbResolvers.implicit(providerTypes, type))).toList();
@@ -125,7 +126,7 @@ public class JakartaWsScanner {
     }
 
     /**
-     * Scans a resource class for methods that declare HTTP method annotations.
+     * Scans a resource class for resource methods and subresource locators.
      *
      * @param resourceClass The resource class
      * @return A list of resource methods
@@ -136,9 +137,9 @@ public class JakartaWsScanner {
         // Get all public methods
         Method[] methods = resourceClass.getMethods();
 
-        // Filter out methods without HTTP method annotations
         for (Method method : methods) {
-            if (HttpMethodHandler.hasHttpMethodAnnotation(method)) {
+            if (!method.isBridge() && !method.isSynthetic()
+                    && (HttpMethodHandler.hasHttpMethodAnnotation(method) || method.isAnnotationPresent(Path.class))) {
                 resourceMethods.add(method);
             }
         }
