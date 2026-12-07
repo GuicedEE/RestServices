@@ -28,7 +28,7 @@ final class RouteMatcher {
             for (Method method : resource.getResourceMethods()) {
                 var verb = HttpMethodHandler.getHttpMethod(method);
                 boolean locator = verb == null;
-                var template = RouteTemplate.compile(PathHandler.getFullPath(resource.getBasePath(), method), locator);
+                var template = RouteTemplate.compile(resource.getBasePath(), method, locator);
                 endpoints.add(new Route(resource, method, verb, root, template,
                         locator ? null : new RouteMediaTypes(resource.getResourceClass(), method)));
             }
@@ -42,13 +42,13 @@ final class RouteMatcher {
 
     static String requestPath(RoutingContext context) {
         String path = RouteTemplate.requestPath(context.normalizedPath());
-        if (context.mountPoint() != null) {
-            String mount = PathHandler.normalizePath(context.mountPoint());
-            if (!mount.equals("/") && (path.equals(mount) || path.startsWith(mount + "/"))) {
-                path = path.length() == mount.length() ? "/" : path.substring(mount.length());
-            }
-        }
-        return path;
+        int start = mountedPathStart(context, path);
+        return start == path.length() ? "/" : path.substring(start);
+    }
+
+    static int mountedPathStart(RoutingContext context, String path) {
+        String mount = PathHandler.normalizePath(context.mountPoint());
+        return !mount.equals("/") && (path.equals(mount) || path.startsWith(mount + "/")) ? mount.length() : 0;
     }
 
     Decision select(RoutingContext context, String path) {

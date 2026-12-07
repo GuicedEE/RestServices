@@ -29,10 +29,12 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 public class ExceptionMappingIntegrationTest {
@@ -110,6 +112,14 @@ public class ExceptionMappingIntegrationTest {
         assertEquals("second", secondResponse.headers().firstValue("X-Uri-Query").orElseThrow());
     }
 
+    @Test
+    void exposesMatchedUrisAndInstancesThroughSubresources() throws Exception {
+        var response = request("GET", "/exception-mapping/uri;level=base/branch/%61%2Fb+c;note=x%20y/details?q=end");
+        assertEquals(200, response.statusCode());
+        assertEquals("uri;level=base/branch/%61%2Fb+c;note=x%20y/details|"
+                + "uri;level=base/branch/%61%2Fb+c;note=x%20y|uri;level=base", response.body());
+    }
+
     private HttpResponse<String> request(String method, String path) throws Exception {
         return client.send(httpRequest(method, path), HttpResponse.BodyHandlers.ofString());
     }
@@ -148,6 +158,33 @@ public class ExceptionMappingIntegrationTest {
         @Produces(MediaType.TEXT_PLAIN)
         public String inspect(@Context UriInfo parameter) {
             return uri().getPathParameters().getFirst("id") + ":" + parameter.getQueryParameters().getFirst("q");
+        }
+
+        @Path("branch/{id}")
+        public UriBranch locate(@Context UriInfo parameter) {
+            assertEquals(List.of(this), parameter.getMatchedResources());
+            assertEquals(List.of("uri;level=base/branch/a/b+c;note=x y", "uri;level=base"), parameter.getMatchedURIs());
+            return new UriBranch(this);
+        }
+    }
+
+    public static class UriBranch {
+        private final UriResource parent;
+
+        UriBranch(UriResource parent) {
+            this.parent = parent;
+        }
+
+        @GET
+        @Path("details")
+        @Produces(MediaType.TEXT_PLAIN)
+        public String details(@Context UriInfo uri) {
+            assertEquals(List.of(this, parent), uri.getMatchedResources());
+            assertEquals(List.of("uri;level=base/branch/a/b+c;note=x y/details",
+                    "uri;level=base/branch/a/b+c;note=x y", "uri;level=base"), uri.getMatchedURIs(true));
+            assertThrows(UnsupportedOperationException.class, () -> uri.getMatchedResources().clear());
+            assertThrows(UnsupportedOperationException.class, () -> uri.getMatchedURIs(false).clear());
+            return String.join("|", uri.getMatchedURIs(false));
         }
     }
 

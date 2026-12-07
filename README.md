@@ -144,6 +144,8 @@ Application `ContainerResponseFilter` providers run before Guiced serializes the
 
 Inject `@Context UriInfo` into a resource field, a resource method parameter, or a response-filter field to read the active request URI. On JPMS, open packages with injected fields to `com.guicedee.rest` so Guiced can initialize them.
 
+`UriInfo` reports matched URI paths relative to the application and the matched resource instances in reverse matching order. The URI list includes matrix parameters, and `getMatchedURIs(false)` preserves path encoding.
+
 `ClientBuilder.newClient()` uses the RESTEasy client shipped with this module. Guiced supplies the Jakarta REST runtime delegate, including URI and link builders. REST resources run on Vert.x.
 
 ### Opting a JSON entity into JSON-B

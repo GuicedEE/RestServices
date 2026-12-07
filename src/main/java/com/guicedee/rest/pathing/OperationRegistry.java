@@ -131,6 +131,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
             return;
         }
 
+        ResourceMatches.matchPath(context, selected.match().path());
         Map<String, String> parameters = context.get(PATH_PARAMETERS);
         if (parameters == null) {
             parameters = new LinkedHashMap<>();
@@ -224,6 +225,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
                     Object[] parameters = ParameterExtractor.extractParameters(
                             route.method(), context, route.resource().jsonbResolvers());
                     Object locator = route.resource().getResourceInstance();
+                    ResourceMatches.get(context).matchResource(locator);
                     RestUriInfo.inject(locator);
                     Object instance = route.method().invoke(locator, parameters);
                     if (instance instanceof Class<?> type) instance = IGuiceContext.get(type);
@@ -308,6 +310,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
 
                         // Get resource instance
                         Object instance = resourceInfo.getResourceInstance();
+                        ResourceMatches.get(context).matchResource(instance);
                         RestUriInfo.inject(instance);
                         logger.trace(
                                 "Resource instance: {}",

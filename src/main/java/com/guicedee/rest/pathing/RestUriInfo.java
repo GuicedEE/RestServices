@@ -88,7 +88,18 @@ final class RestUriInfo {
 
     private static ResteasyUriInfo create(RoutingContext context) {
         String basePath = context.get(OperationRegistry.APPLICATION_PATH, "/");
-        var uri = new ResteasyUriInfo(context.request().absoluteURI(), PathHandler.normalizePath(basePath));
+        var matches = ResourceMatches.get(context);
+        var uri = new ResteasyUriInfo(context.request().absoluteURI(), PathHandler.normalizePath(basePath)) {
+            @Override
+            public List<String> getMatchedURIs(boolean decode) {
+                return matches == null ? List.of() : matches.uris(decode);
+            }
+
+            @Override
+            public List<Object> getMatchedResources() {
+                return matches == null ? List.of() : matches.resources();
+            }
+        };
         context.pathParams().forEach((name, value) ->
                 uri.addEncodedPathParameter(name, UriBuilder.fromPath("{value}").build(value).toString()));
         return uri;
