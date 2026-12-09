@@ -53,6 +53,17 @@ public class SecurityHandler {
             List.of("roles", "groups", "role", "authorities", "permissions");
 
     /**
+     * Forgets the default authentication handler and authorization provider. Called when the injector is destroyed:
+     * they are installed per generation and must not authenticate requests of the next one.
+     */
+    public static void reset() {
+        defaultAuthenticationHandler = null;
+        defaultAuthorizationProvider = null;
+        missingAuthHandlerLogged.set(false);
+        missingAuthzProviderLogged.set(false);
+    }
+
+    /**
      * Sets the default authentication handler used when a resource requires authentication.
      *
      * @param handler The authentication handler

@@ -34,6 +34,22 @@ public class EventLoopHandler {
     private static final Map<String, WorkerExecutor> workerExecutors = new ConcurrentHashMap<>();
 
     /**
+     * Releases the cached worker executors. They belong to the Vert.x instance that created them; a later
+     * generation must create its own instead of being handed a closed executor.
+     */
+    public static void reset() {
+        var released = new java.util.ArrayList<>(workerExecutors.values());
+        workerExecutors.clear();
+        released.forEach(executor -> {
+            try {
+                executor.close();
+            } catch (RuntimeException alreadyClosed) {
+                // the owning Vert.x is gone; nothing left to release
+            }
+        });
+    }
+
+    /**
      * Determines whether a method should be executed on a worker thread.
      *
      * <p>This is currently a heuristic based on return type: methods that return

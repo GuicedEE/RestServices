@@ -34,6 +34,21 @@ public class ExceptionStatusMapper {
             mappers = new HashMap<>();
 
     static {
+        load();
+    }
+
+    /**
+     * Discards every status registered through {@link #registerStatusCode(Class, int)} and every cached mapper,
+     * then restores the defaults and re-reads the service-loaded mappers. Called when the injector is destroyed so
+     * one generation's exception policy cannot answer for the next.
+     */
+    public static synchronized void reset() {
+        load();
+    }
+
+    private static synchronized void load() {
+        defaultStatusCodes.clear();
+        mappers.clear();
         // Initialize default status codes
         defaultStatusCodes.put(IllegalArgumentException.class, 400);
         defaultStatusCodes.put(IllegalStateException.class, 400);

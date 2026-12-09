@@ -36,6 +36,8 @@ module com.guicedee.rest {
 
     provides IGuiceConfigurator with
             RestServiceScannerConfig;
+    provides com.guicedee.client.services.lifecycle.IGuicePreDestroy with
+            com.guicedee.rest.services.RestPreDestroy;
     provides IGuicePreStartup with
             GuicedRestPreStartup;
     provides IGuiceModule with
