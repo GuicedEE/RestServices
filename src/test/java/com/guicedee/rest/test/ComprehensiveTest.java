@@ -25,6 +25,7 @@ public class ComprehensiveTest {
     void setUp() throws Exception {
         // Initialize the Guice context
         System.out.println("Initializing Guice context...");
+        IGuiceContext.registerModule(ComprehensiveTest.class);
         IGuiceContext.instance().inject();
 
         // Wait for the server to start up

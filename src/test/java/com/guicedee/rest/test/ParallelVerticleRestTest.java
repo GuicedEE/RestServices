@@ -123,6 +123,7 @@ public class ParallelVerticleRestTest {
     @BeforeAll
     void setUp() throws Exception {
         System.out.println("Initializing Guice context for parallel verticle tests...");
+        IGuiceContext.registerModule(ParallelVerticleRestTest.class);
         IGuiceContext.instance().inject();
 
         System.out.println("Waiting for server to start...");

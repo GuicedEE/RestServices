@@ -30,6 +30,7 @@ public class ResponseReturnTest {
     @BeforeAll
     void setUp() throws Exception {
         LogUtils.addConsoleLogger();
+        IGuiceContext.registerModule(ResponseReturnTest.class);
         IGuiceContext.instance().inject();
         TestServerReady.waitForServer();
         client = HttpClient.newBuilder()

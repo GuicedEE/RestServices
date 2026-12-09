@@ -26,6 +26,7 @@ public class NumberedFieldRestTest {
     @BeforeAll
     void setUp() throws Exception {
         LogUtils.addConsoleLogger();
+        IGuiceContext.registerModule(NumberedFieldRestTest.class);
         IGuiceContext.instance().inject();
         TestServerReady.waitForServer();
         client = HttpClient.newBuilder()

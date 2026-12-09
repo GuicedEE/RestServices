@@ -21,6 +21,7 @@ public class OperationRegistryTest {
 
     @Test
     void testOperationRegistry() throws Exception {
+        com.guicedee.client.IGuiceContext.registerModule(OperationRegistryTest.class);
         // Create Vertx instance
         Vertx vertx = Vertx.vertx();
 

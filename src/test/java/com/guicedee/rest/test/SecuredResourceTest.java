@@ -27,6 +27,7 @@ public class SecuredResourceTest {
     void setUp() throws Exception {
         // Initialize the Guice context
         System.out.println("Initializing Guice context...");
+        IGuiceContext.registerModule(SecuredResourceTest.class);
         IGuiceContext.instance().inject();
 
         // Set up a mock authentication handler that always authenticates as an admin user

@@ -21,6 +21,7 @@ public class RestEasyModuleTest {
     @Test
     void configureServlets() throws Exception {
         // Initialize the Guice context
+        IGuiceContext.registerModule(RestEasyModuleTest.class);
         IGuiceContext.instance().inject();
 
         // Wait for the server to start up

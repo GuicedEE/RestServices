@@ -25,6 +25,7 @@ public class CallScopeIntegrationTest {
 
     @BeforeAll
     void setUp() throws Exception {
+        IGuiceContext.registerModule(CallScopeIntegrationTest.class);
         IGuiceContext.instance().inject();
         TestServerReady.waitForServer();
         client = HttpClient.newBuilder()

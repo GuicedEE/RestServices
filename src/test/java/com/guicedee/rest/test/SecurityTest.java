@@ -32,6 +32,7 @@ public class SecurityTest {
     void setUp() throws Exception {
         // Initialize the Guice context
         System.out.println("Initializing Guice context...");
+        IGuiceContext.registerModule(SecurityTest.class);
         IGuiceContext.instance().inject();
 
         // Wait for the server to start up
