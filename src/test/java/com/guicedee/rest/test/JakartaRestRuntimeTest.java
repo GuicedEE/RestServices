@@ -12,6 +12,7 @@ import java.net.URI;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JakartaRestRuntimeTest {
@@ -24,6 +25,12 @@ class JakartaRestRuntimeTest {
             return name.startsWith("org.jboss.resteasy") || name.equals("jakarta.cdi")
                     || name.equals("com.guicedee.cdi");
         }));
+
+        for (String module : new String[]{"jakarta.json.bind", "jakarta.json"}) {
+            assertTrue(layer.findModule(module).isEmpty(), module);
+        }
+        assertThrows(ClassNotFoundException.class,
+                () -> Class.forName("jakarta.json.bind.Jsonb", false, GuicedRuntimeDelegate.class.getClassLoader()));
 
         URI uri = UriBuilder.fromUri("http://127.0.0.1")
                 .port(8080)

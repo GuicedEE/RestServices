@@ -150,7 +150,7 @@ Guiced supplies the Jakarta REST runtime delegate, including URI and link builde
 
 ### Opting a JSON entity into JSON-B
 
-Register a `ContextResolver<Jsonb>` with the Jakarta REST application. Applications that discover resources implicitly can annotate the resolver with `@Provider` in the same deployment. Applications with explicit registrations include the resolver in `Application.getClasses()` or `Application.getSingletons()`. Guice creates registered provider classes.
+To opt in to JSON-B, add a JSON-B implementation and register a `ContextResolver<Jsonb>` with the Jakarta REST application. Applications that discover resources implicitly can annotate the resolver with `@Provider` in the same deployment. Applications with explicit registrations include the resolver in `Application.getClasses()` or `Application.getSingletons()`. Guice creates registered provider classes.
 
 `@Produces` on the resolver narrows the media types it handles. Return a `Jsonb` context for each entity class that should use JSON-B. If no applicable resolver supplies a context, Guiced uses Jackson. On JPMS, declare `requires jakarta.json.bind` in the application and open entity packages to the provider when it needs reflective access.
 

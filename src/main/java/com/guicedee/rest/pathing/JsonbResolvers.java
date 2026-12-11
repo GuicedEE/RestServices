@@ -10,6 +10,7 @@ import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.ext.ContextResolver;
 
+import java.lang.reflect.Type;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
@@ -18,7 +19,7 @@ import java.util.Map;
 
 /** Selects an application JSON-B context for a particular JSON entity. */
 final class JsonbResolvers {
-    private static final TypeLiteral<ContextResolver<Jsonb>> CONTRACT = new TypeLiteral<>() {};
+    private static final boolean JSONB_AVAILABLE = jsonbAvailable();
     static final JsonbResolvers EMPTY = new JsonbResolvers(List.of());
 
     private final List<Resolver> resolvers;
@@ -28,17 +29,22 @@ final class JsonbResolvers {
     }
 
     static JsonbResolvers explicit(Map<Class<?>, Object> registrations) {
+        if (!JSONB_AVAILABLE || registrations.isEmpty()) return EMPTY;
         return new JsonbResolvers(registrations.entrySet().stream()
-                .filter(entry -> isResolver(entry.getKey()))
+                .filter(entry -> Resolver.supports(entry.getKey()))
                 .map(entry -> new Resolver(entry.getKey(), entry.getValue())).toList());
     }
 
-    private static boolean isResolver(Class<?> type) {
-        return Discovery.isConcrete(type) && ContextResolver.class.isAssignableFrom(type)
-                && CONTRACT.equals(TypeLiteral.get(type).getSupertype(ContextResolver.class));
+    private static boolean jsonbAvailable() {
+        try {
+            Class<?> api = Class.forName("jakarta.json.bind.Jsonb", false, JsonbResolvers.class.getClassLoader());
+            return JsonbResolvers.class.getModule().canRead(api.getModule());
+        } catch (ClassNotFoundException absent) {
+            return false;
+        }
     }
 
-    Jsonb resolve(Class<?> entityType, String contentType) {
+    EntityContext resolve(Class<?> entityType, String contentType) {
         if (resolvers.isEmpty() || contentType == null) return null;
         MediaType mediaType = MediaType.valueOf(contentType);
         String subtype = mediaType.getSubtype().toLowerCase(Locale.ROOT);
@@ -51,15 +57,39 @@ final class JsonbResolvers {
                         .thenComparingInt(match -> match.resolver().priority()))
                 .toList();
         for (Match match : matches) {
-            Jsonb context = match.resolver().resolve(entityType);
+            EntityContext context = match.resolver().resolve(entityType);
             if (context != null) return context;
         }
         return null;
     }
 
+    interface EntityContext {
+        Object fromJson(String json, Type type);
+        String toJson(Object entity);
+    }
+
+    private record JsonbContext(Jsonb delegate) implements EntityContext {
+        @Override
+        public Object fromJson(String json, Type type) {
+            return delegate.fromJson(json, type);
+        }
+
+        @Override
+        public String toJson(Object entity) {
+            return delegate.toJson(entity);
+        }
+    }
+
     private record Match(Resolver resolver, int specificity) {}
 
     private record Resolver(Class<?> type, Object instance, List<MediaType> produces, int priority) {
+        private static final TypeLiteral<ContextResolver<Jsonb>> CONTRACT = new TypeLiteral<>() {};
+
+        static boolean supports(Class<?> type) {
+            return Discovery.isConcrete(type) && ContextResolver.class.isAssignableFrom(type)
+                    && CONTRACT.equals(TypeLiteral.get(type).getSupertype(ContextResolver.class));
+        }
+
         Resolver(Class<?> type, Object instance) {
             this(type, instance, mediaTypes(type), type.isAnnotationPresent(Priority.class)
                     ? type.getAnnotation(Priority.class).value() : Priorities.USER);
@@ -77,9 +107,10 @@ final class JsonbResolvers {
                     .max().orElse(-1);
         }
 
-        Jsonb resolve(Class<?> entityType) {
+        EntityContext resolve(Class<?> entityType) {
             var resolver = (ContextResolver<?>) (instance == null ? IGuiceContext.get(type) : instance);
-            return (Jsonb) resolver.getContext(entityType);
+            var context = (Jsonb) resolver.getContext(entityType);
+            return context == null ? null : new JsonbContext(context);
         }
     }
 }

@@ -58,10 +58,12 @@
         <dependency>
             <groupId>jakarta.json.bind</groupId>
             <artifactId>jakarta.json.bind-api</artifactId>
+            <optional>true</optional>
         </dependency>
         <dependency>
             <groupId>jakarta.json</groupId>
             <artifactId>jakarta.json-api</artifactId>
+            <optional>true</optional>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
@@ -132,6 +134,10 @@
                     <forkCount>1</forkCount>
                     <reuseForks>false</reuseForks>
                     <testFailureIgnore>false</testFailureIgnore>
+                    <classpathDependencyExcludes>
+                        <classpathDependencyExclude>jakarta.json.bind:jakarta.json.bind-api</classpathDependencyExclude>
+                        <classpathDependencyExclude>jakarta.json:jakarta.json-api</classpathDependencyExclude>
+                    </classpathDependencyExcludes>
                 </configuration>
             </plugin>
         </plugins>
