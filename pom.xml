@@ -92,6 +92,8 @@
                                     <excludes>
                                         <exclude>org.jboss.resteasy:*</exclude>
                                         <exclude>guiced.net.services:resteasy-core</exclude>
+                                        <exclude>org.eclipse.yasson:yasson</exclude>
+                                        <exclude>org.eclipse.parsson:parsson</exclude>
                                         <exclude>guiced.net:cdi</exclude>
                                         <exclude>jakarta.enterprise:jakarta.enterprise.cdi-api</exclude>
                                     </excludes>
