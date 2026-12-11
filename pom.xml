@@ -40,38 +40,6 @@
     </properties>
     <dependencies>
         <dependency>
-            <groupId>guiced.net.services</groupId>
-            <artifactId>resteasy-core</artifactId>
-            <version>${guiced.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>org.jboss.resteasy</groupId>
-            <artifactId>resteasy-client</artifactId>
-            <exclusions>
-                <exclusion>
-                    <groupId>org.jboss.resteasy</groupId>
-                    <artifactId>resteasy-core</artifactId>
-                </exclusion>
-                <exclusion>
-                    <groupId>org.reactivestreams</groupId>
-                    <artifactId>reactive-streams</artifactId>
-                </exclusion>
-                <exclusion>
-                    <groupId>org.apache.httpcomponents</groupId>
-                    <artifactId>httpclient</artifactId>
-                </exclusion>
-                <exclusion>
-                    <groupId>org.apache.httpcomponents</groupId>
-                    <artifactId>httpcore</artifactId>
-                </exclusion>
-            </exclusions>
-        </dependency>
-        <dependency>
-            <groupId>guiced.net.services</groupId>
-            <artifactId>httpclient</artifactId>
-            <version>${guiced.version}</version>
-        </dependency>
-        <dependency>
             <groupId>guiced.net.representations</groupId>
             <artifactId>json-representation</artifactId>
         </dependency>
@@ -107,6 +75,30 @@
     </dependencies>
     <build>
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>enforce-guice-only-dependencies</id>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <bannedDependencies>
+                                    <excludes>
+                                        <exclude>org.jboss.resteasy:*</exclude>
+                                        <exclude>guiced.net.services:resteasy-core</exclude>
+                                        <exclude>guiced.net:cdi</exclude>
+                                        <exclude>jakarta.enterprise:jakarta.enterprise.cdi-api</exclude>
+                                    </excludes>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.moditect</groupId>
                 <artifactId>moditect-maven-plugin</artifactId>

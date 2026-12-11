@@ -24,8 +24,6 @@ module com.guicedee.rest {
     requires transitive jakarta.ws.rs;
     requires jakarta.annotation;
     requires jakarta.json.bind;
-    requires org.jboss.resteasy.core;
-    requires org.jboss.resteasy.client;
 
     exports com.guicedee.rest.services;
     exports com.guicedee.rest.pathing;

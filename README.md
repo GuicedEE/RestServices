@@ -146,7 +146,7 @@ Inject `@Context UriInfo` into a resource field, a resource method parameter, or
 
 `UriInfo` reports matched URI paths relative to the application and the matched resource instances in reverse matching order. The URI list includes matrix parameters, and `getMatchedURIs(false)` preserves path encoding.
 
-`ClientBuilder.newClient()` uses the RESTEasy client shipped with this module. Guiced supplies the Jakarta REST runtime delegate, including URI and link builders. REST resources run on Vert.x.
+Guiced supplies the Jakarta REST runtime delegate, including URI and link builders. REST resources run on Vert.x. Add `guiced.net:rest-client` for outbound HTTP through Guiced’s injectable Vert.x client. An application using the Jakarta REST `ClientBuilder` API supplies its chosen provider.
 
 ### Opting a JSON entity into JSON-B
 

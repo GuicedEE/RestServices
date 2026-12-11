@@ -176,7 +176,7 @@ public class ResponseHandler {
         if (headers != null) {
             headers.forEach((name, values) -> {
                 if (values != null) {
-                    var strings = values.stream().map(String::valueOf).toList();
+                    var strings = values.stream().map(FilterHeaders::format).toList();
                     if (filtered != null) {
                         target.headers().set(name, strings);
                     } else {

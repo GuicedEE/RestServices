@@ -124,6 +124,13 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
                 : selection.match().route().resource().getResourceClass();
     }
 
+    static String selectedResourceTemplate(RoutingContext context) {
+        RouteMatcher.Selection selection = context.get(SELECTION);
+        if (selection == null) return null;
+        var route = selection.match().route();
+        return PathHandler.getFullPath(route.resource().getBasePath(), route.method());
+    }
+
     private static void applyDecision(RoutingContext context, RouteMatcher.Decision decision, Router dispatcher) {
         var selected = decision.selection();
         if (selected == null) {

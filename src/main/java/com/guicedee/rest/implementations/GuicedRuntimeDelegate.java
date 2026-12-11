@@ -5,11 +5,6 @@ import jakarta.ws.rs.core.*;
 import jakarta.ws.rs.core.Response.ResponseBuilder;
 import jakarta.ws.rs.core.Variant.VariantListBuilder;
 import jakarta.ws.rs.ext.RuntimeDelegate;
-import org.jboss.resteasy.plugins.delegates.EntityTagDelegate;
-import org.jboss.resteasy.plugins.delegates.LinkDelegate;
-import org.jboss.resteasy.plugins.delegates.NewCookieHeaderDelegate;
-import org.jboss.resteasy.specimpl.LinkBuilderImpl;
-import org.jboss.resteasy.specimpl.ResteasyUriBuilderImpl;
 
 import java.lang.annotation.Annotation;
 import java.net.URI;
@@ -32,7 +27,7 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
 
     @Override
     public UriBuilder createUriBuilder() {
-        return new ResteasyUriBuilderImpl();
+        return new GuicedUriBuilder();
     }
 
     @Override
@@ -53,19 +48,22 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
             return (HeaderDelegate<T>) new MediaTypeHeaderDelegate();
         }
         if (type == Date.class) {
-            return (HeaderDelegate<T>) new DateHeaderDelegate();
+            return (HeaderDelegate<T>) GuicedHeaderDelegates.of(GuicedHeaderDelegates::date, GuicedHeaderDelegates::formatDate);
         }
         if (type == CacheControl.class) {
             return (HeaderDelegate<T>) new CacheControlHeaderDelegate();
         }
         if (type == Link.class) {
-            return (HeaderDelegate<T>) LinkDelegate.INSTANCE;
+            return (HeaderDelegate<T>) GuicedHeaderDelegates.of(value -> new GuicedLinkBuilder().link(value).build(), Link::toString);
         }
         if (type == EntityTag.class) {
-            return (HeaderDelegate<T>) EntityTagDelegate.INSTANCE;
+            return (HeaderDelegate<T>) GuicedHeaderDelegates.of(GuicedHeaderDelegates::entityTag, GuicedHeaderDelegates::formatTag);
         }
         if (type == NewCookie.class) {
-            return (HeaderDelegate<T>) NewCookieHeaderDelegate.INSTANCE;
+            return (HeaderDelegate<T>) GuicedHeaderDelegates.of(GuicedHeaderDelegates::newCookie, GuicedHeaderDelegates::formatNewCookie);
+        }
+        if (type == Cookie.class) {
+            return (HeaderDelegate<T>) GuicedHeaderDelegates.of(GuicedHeaderDelegates::cookie, GuicedHeaderDelegates::formatCookie);
         }
         // Fallback: toString/fromString pass-through
         // NOTE: Do NOT call value.toString() here for types whose toString() delegates back to
@@ -86,7 +84,7 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
 
     @Override
     public Link.Builder createLinkBuilder() {
-        return new LinkBuilderImpl();
+        return new GuicedLinkBuilder();
     }
 
     @Override
@@ -598,18 +596,6 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
                 }
             }
             return sb.toString();
-        }
-    }
-
-    private static class DateHeaderDelegate implements HeaderDelegate<Date> {
-        @Override
-        public Date fromString(String value) {
-            throw new UnsupportedOperationException("Date header parsing not supported.");
-        }
-
-        @Override
-        public String toString(Date value) {
-            return value == null ? "" : value.toString();
         }
     }
 
