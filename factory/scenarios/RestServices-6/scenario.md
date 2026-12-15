@@ -1,0 +1,26 @@
+﻿# Scenario for GuicedEE/RestServices#6
+
+- Issue: https://github.com/GuicedEE/RestServices/issues/6
+- Author: Codex, scenario author
+- Base revision: 0675681ee146cddb04da2a41dbeecfae5f77cd9f
+- Issue body read: 2026-12-15 06:38 UTC
+
+| # | Acceptance item (verbatim) | Command or inspection | Success observation | Negative observation |
+| --- | --- | --- | --- | --- |
+| S1 | Refresh the default-branch analysis and confirm the revision and project key GuicedEE_RestServices. Report any material change to the baseline or estimate. | Inspect the issue evidence and the default-branch analysis at https://sonarcloud.io/dashboard?id=GuicedEE_RestServices; compare its recorded revision and counts with the 2026-05-02 baseline of 69 issues and 0 hotspots. | Evidence identifies the project key, refreshed default-branch revision and analysis URL, and reports material baseline or estimate changes. | Missing, stale, mismatched or unreported analysis or material change. |
+| S2 | Reconcile all open issues by rule and severity against the refreshed scan. Fix confirmed defects and document evidence for any proposed false positives. | Inspect the complete refreshed SonarCloud issue list and issue evidence, including java:S3457, java:S1118, java:S3776 and higher severity findings; compare each finding and its disposition with the change and regression tests. | Every open finding is accounted for by rule and severity; confirmed defects have root-cause fixes and relevant regression tests; proposed false positives have supporting evidence. | Any finding is omitted, lacks a supported disposition, or a confirmed defect remains without a fix or appropriate regression test. |
+| S3 | Review every hotspot with supporting evidence. Escalate any disposition needing maintainer approval and keep the issue open pending resolution. | Inspect the refreshed project's complete hotspot list and issue evidence, including each review and any maintainer approval or outstanding escalation. | Every hotspot has an evidence-backed review; any disposition requiring approval is escalated and the issue remains open until resolved. A verified empty list satisfies the review. | An unreviewed hotspot, unsupported disposition, or unresolved approval with the issue closed. |
+| S4 | Verify zero actionable issues, no new issues and passing reliability, security and maintainability conditions. Attach before and after counts. | Inspect the refreshed before and final after SonarCloud analyses, issue lists and quality-gate conditions at the project URL, and compare them with the issue evidence and final revision. | Before and after counts are attached; final analysis for the delivered revision shows zero actionable issues, no new issues, and passing reliability, security and maintainability conditions. | Counts or revision are missing or mismatched, an actionable or new issue remains, or any required condition fails. |
+| S5 | Run the owning module's Maven verify lifecycle and all existing tests. Record exact revisions, commands, results, analysis URL and limitations on this issue. Separate local results from CI evidence and report blocked checks explicitly. | From the repository root at the delivered revision run `mvn verify`; inspect its complete test and lifecycle results and the issue evidence, including CI run links where claimed. | Verify and all existing tests pass; the issue records exact revisions, commands, results, analysis URL and limitations, distinguishing local results from CI and explicitly identifying blocked checks. | A failed, skipped or unrun required test is presented as passing; verify fails; or required evidence or a blocked check is omitted. |
+
+## Fixtures
+
+None.
+
+## Result at the base revision
+
+`git rev-parse HEAD` returned `0675681ee146cddb04da2a41dbeecfae5f77cd9f`. The supplied issue body was inspected against S1-S5: it supplies the historical baseline but no refreshed analysis, issue-by-issue reconciliation, hotspot reviews, final counts, Maven results, or CI evidence. Thus the acceptance evidence is absent at base; this is not proof that any particular source finding exists. A public SonarCloud request did not return during the check, so the live scan and quality gate could not be checked. `mvn verify` was not run: its normal build outputs and dependency cache would write outside the only permitted deliverable paths. No passing base result is claimed for the scenario.
+
+## Gaps
+
+All five rows depend on future issue evidence and/or a current SonarCloud analysis that was unavailable in this run. S2 additionally needs the actual refreshed finding locations to select meaningful behavioral negative cases and assess regression tests; this scenario cannot predict them from the historical aggregate. S3 requires access to hotspot details and any maintainer decisions. S5 needs an environment authorized to write build outputs and dependencies; CI evidence is separate. The specified root `AGENTS.md` is absent from both the working tree and the tracked base tree, so its instructions could not be inspected. Public API compatibility, rule disabling, blanket suppressions, and separating coverage work require review of the eventual changes as scope constraints; the scenario does not independently automate those checks.
