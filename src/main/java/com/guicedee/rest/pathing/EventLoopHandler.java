@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.function.Supplier;
 
 /**
@@ -181,7 +182,11 @@ public class EventLoopHandler {
 
             try {
                 return future.get();
-            } catch (Exception e) {
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                ResponseHandler.handleException(context, e);
+                return null;
+            } catch (ExecutionException e) {
                 ResponseHandler.handleException(context, e);
                 return null;
             }

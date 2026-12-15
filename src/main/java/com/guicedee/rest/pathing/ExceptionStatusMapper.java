@@ -59,21 +59,18 @@ public class ExceptionStatusMapper {
         // The rest module does not depend on jakarta.persistence, so we resolve
         // the class by name to avoid a hard compile-time dependency.
         try {
-            @SuppressWarnings("unchecked")
             Class<? extends Throwable> noResultEx =
-                    (Class<? extends Throwable>) Class.forName("jakarta.persistence.NoResultException");
+                    Class.forName("jakarta.persistence.NoResultException").asSubclass(Throwable.class);
             defaultStatusCodes.put(noResultEx, 404);
         } catch (ClassNotFoundException ignored) {
             // jakarta.persistence not on the classpath — nothing to register
         }
 
         // Load exception mappers from service loader
-        ServiceLoader<jakarta.ws.rs.ext.ExceptionMapper> serviceLoader =
-                ServiceLoader.load(jakarta.ws.rs.ext.ExceptionMapper.class);
-        for (jakarta.ws.rs.ext.ExceptionMapper<?> mapper : serviceLoader) {
+        for (ExceptionMapper<?> mapper : ServiceLoader.load(ExceptionMapper.class)) {
             Class<?> exceptionType = getExceptionType(mapper);
-            if (exceptionType != null) {
-                mappers.put((Class<? extends Throwable>) exceptionType, mapper);
+            if (exceptionType != null && Throwable.class.isAssignableFrom(exceptionType)) {
+                mappers.put(exceptionType.asSubclass(Throwable.class), mapper);
             }
         }
     }

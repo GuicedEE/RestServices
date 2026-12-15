@@ -23,6 +23,8 @@ import java.util.stream.Collectors;
  */
 @Log4j2
 public class CorsHandlerConfigurator {
+    private static final String CORS_ENABLED = "REST_CORS_ENABLED";
+    private static final String SUBPATH_WILDCARD = "/*";
 
     /**
      * Configures CORS handling for the given router based on the Cors annotations found at different levels.
@@ -34,33 +36,12 @@ public class CorsHandlerConfigurator {
         // Scan for resource classes with CORS annotations
         var resources = JakartaWsScanner.discoverResources(null);
 
-        Set<String> basePaths = new HashSet<>();
-        for (var resource : resources) {
-            String basePath = resource.getBasePath();
-            if (basePath != null && !basePath.isEmpty()) {
-                if (!basePath.startsWith("/")) {
-                    basePath = "/" + basePath;
-                }
-                basePaths.add(basePath + "/*");
-            }
-        }
-
         // Collect all CORS annotations from different levels
         Map<String, Cors> corsAnnotations = collectCorsAnnotations(verticleAnnotation, resources);
 
         // If no CORS annotations were found, check if CORS is enabled via environment variables
         if (corsAnnotations.isEmpty()) {
-            boolean corsEnabled =
-                    Boolean.parseBoolean(Environment.getSystemPropertyOrEnvironment("REST_CORS_ENABLED", "false"));
-            if (!corsEnabled) {
-                log.debug("CORS is disabled (no annotations found and not enabled via environment)");
-                return;
-            }
-
-            // Create a default CORS handler from environment variables
-            if (!basePaths.isEmpty()) {
-                configureCorsHandler(router, null, basePaths.toArray(new String[0]));
-            }
+            configureDefaultCors(router, resources);
             return;
         }
 
@@ -68,19 +49,37 @@ public class CorsHandlerConfigurator {
         for (Map.Entry<String, Cors> entry : corsAnnotations.entrySet()) {
             String path = entry.getKey();
             if (path == null || path.isEmpty()) {
-                path = "/*";
+                path = SUBPATH_WILDCARD;
             }
             Cors annotation = entry.getValue();
 
             // Check if CORS is enabled for this annotation
             boolean corsEnabled = isCorsEnabled(annotation);
             if (!corsEnabled) {
-                log.debug("🔒 CORS is disabled for path: " + path);
+                log.debug("🔒 CORS is disabled for path: {}", path);
                 continue;
             }
 
             // Configure CORS handler for this path
             configureCorsHandler(router, annotation, path);
+        }
+    }
+
+    private static void configureDefaultCors(Router router, List<JakartaWsScanner.ResourceInfo> resources) {
+        if (!isCorsEnabled(null)) {
+            log.debug("CORS is disabled (no annotations found and not enabled via environment)");
+            return;
+        }
+
+        Set<String> basePaths = new HashSet<>();
+        for (var resource : resources) {
+            String basePath = resource.getBasePath();
+            if (basePath == null || basePath.isEmpty()) continue;
+            String path = basePath.startsWith("/") ? basePath : "/" + basePath;
+            basePaths.add(path + SUBPATH_WILDCARD);
+        }
+        if (!basePaths.isEmpty()) {
+            configureCorsHandler(router, null, basePaths.toArray(String[]::new));
         }
     }
 
@@ -117,7 +116,7 @@ public class CorsHandlerConfigurator {
         // Add allowed origins
         for (String origin : allowedOrigins) {
             corsHandler.addOrigin(origin);
-            log.debug("Added CORS origin: " + origin);
+            log.debug("Added CORS origin: {}", origin);
         }
 
         // Add the handler to the router
@@ -129,11 +128,12 @@ public class CorsHandlerConfigurator {
                 if (p != null && !p.isEmpty()) {
                     // Add handler for the exact path
                     router.route(p).order(-1).handler(corsHandler);
-                    log.debug("Added CORS handler to exact path: " + p);
+                    log.debug("Added CORS handler to exact path: {}", p);
 
                     // Add handler for subpaths
-                    router.route(p + "/*").order(-1).handler(corsHandler);
-                    log.debug("Added CORS handler to path with wildcard: " + p + "/*");
+                    String subpaths = p + SUBPATH_WILDCARD;
+                    router.route(subpaths).order(-1).handler(corsHandler);
+                    log.debug("Added CORS handler to path with wildcard: {}", subpaths);
                 }
             }
         }
@@ -154,33 +154,29 @@ public class CorsHandlerConfigurator {
             corsAnnotations.put("", verticleAnnotation);
         }
 
-        // Add annotations from resource classes
         for (var resource : resources) {
-            Class<?> resourceClass = resource.getResourceClass();
-            Cors classAnnotation = resourceClass.getAnnotation(Cors.class);
-            if (classAnnotation == null && resource.getApplicationClass() != null) {
-                classAnnotation = resource.getApplicationClass().getAnnotation(Cors.class);
-            }
-            if (classAnnotation != null) {
-                String basePath = PathHandler.normalizePath(resource.getBasePath());
-
-                // Add the annotation for this path
-                corsAnnotations.put(basePath, classAnnotation);
-
-                // Check for CORS annotations on methods
-                for (Method method : resourceClass.getMethods()) {
-                    if (method.isAnnotationPresent(Cors.class) && method.isAnnotationPresent(Path.class)) {
-                        Cors methodAnnotation = method.getAnnotation(Cors.class);
-                        String fullPath = PathHandler.getFullPath(basePath, method);
-
-                        // Add the annotation for this path
-                        corsAnnotations.put(fullPath, methodAnnotation);
-                    }
-                }
-            }
+            collectResourceAnnotations(resource, corsAnnotations);
         }
 
         return corsAnnotations;
+    }
+
+    private static void collectResourceAnnotations(JakartaWsScanner.ResourceInfo resource, Map<String, Cors> annotations) {
+        Class<?> resourceClass = resource.getResourceClass();
+        Cors classAnnotation = resourceClass.getAnnotation(Cors.class);
+        if (classAnnotation == null && resource.getApplicationClass() != null) {
+            classAnnotation = resource.getApplicationClass().getAnnotation(Cors.class);
+        }
+        if (classAnnotation == null) return;
+
+        String basePath = PathHandler.normalizePath(resource.getBasePath());
+        annotations.put(basePath, classAnnotation);
+        for (Method method : resourceClass.getMethods()) {
+            Cors methodAnnotation = method.getAnnotation(Cors.class);
+            if (methodAnnotation != null && method.isAnnotationPresent(Path.class)) {
+                annotations.put(PathHandler.getFullPath(basePath, method), methodAnnotation);
+            }
+        }
     }
 
     /**
@@ -190,11 +186,8 @@ public class CorsHandlerConfigurator {
      * @return {@code true} if CORS is enabled
      */
     private static boolean isCorsEnabled(Cors corsAnnotation) {
-        if (corsAnnotation != null) {
-            return Boolean.parseBoolean(Environment.getSystemPropertyOrEnvironment(
-                    "REST_CORS_ENABLED", String.valueOf(corsAnnotation.enabled())));
-        }
-        return Boolean.parseBoolean(Environment.getSystemPropertyOrEnvironment("REST_CORS_ENABLED", "false"));
+        boolean enabledByAnnotation = corsAnnotation != null && corsAnnotation.enabled();
+        return Boolean.parseBoolean(Environment.getSystemPropertyOrEnvironment(CORS_ENABLED, String.valueOf(enabledByAnnotation)));
     }
 
     /**
@@ -236,7 +229,7 @@ public class CorsHandlerConfigurator {
             try {
                 methods.add(HttpMethod.valueOf(method.trim()));
             } catch (IllegalArgumentException e) {
-                log.warn("Invalid HTTP method: " + method);
+                log.warn("Invalid HTTP method: {}", method);
             }
         }
         return methods;

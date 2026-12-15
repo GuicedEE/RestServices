@@ -13,7 +13,9 @@ public class GuiceRestInjectionProvider {
     /**
      * Creates a new injection provider.
      */
-    public GuiceRestInjectionProvider() {}
+    public GuiceRestInjectionProvider() {
+        // Keep the public constructor available to existing callers. The provider holds no instance state.
+    }
 
     /**
      * Gets an instance of a class from the Guice context.

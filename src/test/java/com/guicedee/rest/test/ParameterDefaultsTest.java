@@ -16,6 +16,12 @@ import java.util.SortedSet;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class ParameterDefaultsTest {
+    enum Mode {
+        ACTIVE
+    }
+
+    public void enumAndMatrix(@QueryParam("mode") Mode mode, @MatrixParam("size") int size) {}
+
     public void primitives(
             @QueryParam("b") boolean b,
             @QueryParam("c") char c,
@@ -52,13 +58,17 @@ public class ParameterDefaultsTest {
     }
 
     private Object[] extract(String name, MultiMap values) {
+        return extract(name, values, "/resource");
+    }
+
+    private Object[] extract(String name, MultiMap values, String path) {
         HttpServerRequest request = (HttpServerRequest) Proxy.newProxyInstance(
                 getClass().getClassLoader(),
                 new Class<?>[] {HttpServerRequest.class},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "getParam" -> values.get((String) args[0]);
                     case "params" -> values;
-                    case "path" -> "/resource";
+                    case "path" -> path;
                     default -> null;
                 });
         RoutingContext context = (RoutingContext) Proxy.newProxyInstance(
@@ -143,5 +153,17 @@ public class ParameterDefaultsTest {
 
         assertEquals(404, failure.getResponse().getStatus());
         assertInstanceOf(NumberFormatException.class, failure.getCause());
+    }
+
+    @Test
+    void enumConversionUsesTheNameAndMatrixConversionUsesTheFirstMatchingSegment() {
+        MultiMap query = MultiMap.caseInsensitiveMultiMap().add("mode", "ACTIVE");
+        assertArrayEquals(new Object[] {Mode.ACTIVE, 7},
+                extract("enumAndMatrix", query, "/parent;size=7/child;size=9"));
+
+        NotFoundException failure = assertThrows(NotFoundException.class,
+                () -> extract("enumAndMatrix", Map.of("mode", "active")));
+        assertEquals(404, failure.getResponse().getStatus());
+        assertInstanceOf(IllegalArgumentException.class, failure.getCause());
     }
 }

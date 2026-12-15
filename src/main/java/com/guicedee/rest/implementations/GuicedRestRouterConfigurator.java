@@ -36,28 +36,12 @@ public class GuicedRestRouterConfigurator implements VertxRouterConfigurator<Gui
      */
     @Override
     public Router builder(Router router) {
-        log.debug("Configuring Rest Router" + (packageFilter != null ? " for package: " + packageFilter : ""));
+        log.debug("Configuring Rest Router (package filter: {})", packageFilter);
 
         // Scan for resource classes to find the base paths
         Set<String> basePaths = new HashSet<>();
         for (var resource : JakartaWsScanner.discoverResources(packageFilter)) {
-            String basePath = resource.getBasePath();
-            if (basePath != null && !basePath.isEmpty()) {
-                if (!basePath.startsWith("/")) {
-                    basePath = "/" + basePath;
-                }
-                // We want to match the base path and anything under it
-                if (basePath.endsWith("/")) {
-                    basePaths.add(basePath + "*");
-                } else if (!basePath.equals("/")) {
-                    basePaths.add(basePath);
-                    basePaths.add(basePath + "/*");
-                } else {
-                    // If it's just "/", we don't want to match EVERYTHING as REST
-                    // but we might have a resource at "/"
-                    basePaths.add("/");
-                }
-            }
+            addRequestLogPaths(basePaths, resource.getBasePath());
         }
 
         // Add a request logger to log only REST requests
@@ -79,6 +63,17 @@ public class GuicedRestRouterConfigurator implements VertxRouterConfigurator<Gui
         }
 
         return router;
+    }
+
+    private static void addRequestLogPaths(Set<String> paths, String basePath) {
+        if (basePath == null || basePath.isEmpty()) return;
+        String path = basePath.startsWith("/") ? basePath : "/" + basePath;
+        if (path.endsWith("/")) {
+            paths.add(path + "*");
+        } else {
+            paths.add(path);
+            paths.add(path + "/*");
+        }
     }
 
     /**

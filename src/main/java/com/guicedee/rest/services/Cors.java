@@ -1,7 +1,5 @@
 package com.guicedee.rest.services;
 
-import io.vertx.core.http.HttpMethod;
-
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;

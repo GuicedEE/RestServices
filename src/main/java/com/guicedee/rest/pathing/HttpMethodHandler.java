@@ -8,7 +8,7 @@ import java.lang.reflect.Method;
  * Maps Jakarta REST HTTP method annotations to Vert.x {@link HttpMethod} values.
  *
  * <p>Used by the router registration to determine the appropriate Vert.x route
- * based on method annotations like {@link GET} and {@link POST}.</p>
+ * based on method annotations like {@link jakarta.ws.rs.GET} and {@link jakarta.ws.rs.POST}.</p>
  */
 public class HttpMethodHandler {
     /**

@@ -8,6 +8,7 @@ import io.vertx.core.buffer.Buffer;
 import io.vertx.ext.web.RoutingContext;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.MultivaluedMap;
 import jakarta.ws.rs.core.Response;
@@ -45,110 +46,75 @@ public class ResponseHandler {
     }
 
     static void processResponse(RoutingContext context, Object result, Method method, RestProviders providers) {
-        if (result == null && providers.responseFilters().isEmpty()) {
+        boolean filtered = !providers.responseFilters().isEmpty();
+        if (result == null && !filtered) {
             context.response().setStatusCode(204).end();
-            return;
+        } else if (result instanceof Future<?> future) {
+            processFuture(context, future, method, providers);
+        } else if (result instanceof Uni<?> uni) {
+            processUni(context, uni, method, providers);
+        } else {
+            writeResult(context, result, method, providers, filtered);
         }
+    }
 
-        // Handle Future — each Future has a definitive start (composition)
-        // and end (onComplete callback) scoped to this request.
-        if (result instanceof Future<?> future) {
-            final AtomicBoolean completed = new AtomicBoolean(false);
-            future.onComplete(ar -> {
-                if (completed.compareAndSet(false, true)) {
-                    if (ar.succeeded()) {
-                        processResponse(context, ar.result(), method, providers);
-                    } else {
-                        handleException(context, ar.cause(), providers);
+    private static void processFuture(RoutingContext context, Future<?> future, Method method, RestProviders providers) {
+        var completed = new AtomicBoolean();
+        future.onComplete(outcome -> {
+            if (!completed.compareAndSet(false, true)) return;
+            if (outcome.succeeded()) {
+                processResponse(context, outcome.result(), method, providers);
+            } else {
+                handleException(context, outcome.cause(), providers);
+            }
+        });
+        context.request().connection().closeHandler(ignored -> {
+            if (completed.compareAndSet(false, true)) {
+                log.debug("Client disconnected, Future result discarded for {} {}",
+                        context.request().method(), context.request().path());
+            }
+        });
+    }
+
+    private static void processUni(RoutingContext context, Uni<?> uni, Method method, RestProviders providers) {
+        var completed = new AtomicBoolean();
+        Cancellable subscription = uni.subscribe().with(
+                item -> {
+                    if (completed.compareAndSet(false, true)) {
+                        processResponse(context, item, method, providers);
                     }
-                }
-            });
+                },
+                failure -> {
+                    if (completed.compareAndSet(false, true)) {
+                        handleException(context, failure, providers);
+                    }
+                });
+        context.request().connection().closeHandler(ignored -> {
+            if (completed.compareAndSet(false, true)) {
+                subscription.cancel();
+                log.debug("Client disconnected, cancelled Uni for {} {}",
+                        context.request().method(), context.request().path());
+            }
+        });
+    }
 
-            // Cancel on client disconnect
-            context.request().connection().closeHandler(v -> {
-                if (completed.compareAndSet(false, true)) {
-                    log.debug(
-                            "Client disconnected, Future result discarded for {} {}",
-                            context.request().method(),
-                            context.request().path());
-                }
-            });
-            return;
-        }
-
-        // Handle Uni — each request gets its own isolated Uni lifecycle with
-        // a definitive start (subscription) and end (response completion).
-        // The Uni is NOT chained into any shared/global pipeline — it is
-        // self-contained per request. Cancellation on client disconnect
-        // prevents orphaned work from continuing after the client is gone.
-        if (result instanceof Uni<?> uni) {
-            final AtomicBoolean completed = new AtomicBoolean(false);
-
-            // Subscribe to the Uni — this is the definitive START of this request's reactive chain
-            Cancellable cancellable = uni.subscribe()
-                    .with(
-                            item -> {
-                                // Definitive END (success) — process the resolved value and write the response
-                                if (completed.compareAndSet(false, true)) {
-                                    processResponse(context, item, method, providers);
-                                }
-                            },
-                            failure -> {
-                                // Definitive END (failure) — write the error response
-                                if (completed.compareAndSet(false, true)) {
-                                    handleException(context, failure, providers);
-                                }
-                            });
-
-            // If the client disconnects before the Uni completes, cancel the
-            // subscription so no further work is performed for this request.
-            context.request().connection().closeHandler(v -> {
-                if (completed.compareAndSet(false, true)) {
-                    cancellable.cancel();
-                    log.debug(
-                            "Client disconnected, cancelled Uni for {} {}",
-                            context.request().method(),
-                            context.request().path());
-                }
-            });
-            return;
-        }
-
-        if (result instanceof Response || !providers.responseFilters().isEmpty()) {
-            try {
-                String contentType = result == null ? null : responseContentType(context, result, method);
+    private static void writeResult(RoutingContext context, Object result, Method method,
+                                    RestProviders providers, boolean filtered) {
+        try {
+            String contentType = result == null ? null : responseContentType(context, result, method);
+            if (result instanceof Response || filtered) {
                 Response response = switch (result) {
                     case null -> Response.noContent().build();
                     case Response supplied -> supplied;
                     default -> Response.ok(result).build();
                 };
                 writeResponse(context, response, contentType, providers, method);
-            } catch (Exception failure) {
-                handleException(context, failure, providers);
+            } else {
+                byte[] body = convertToResponseBody(result, contentType, providers.jsonb());
+                context.response().setStatusCode(200).putHeader(HttpHeaders.CONTENT_TYPE, contentType).end(Buffer.buffer(body));
             }
-            return;
-        }
-
-        // Handle raw byte[] — write directly without JSON encoding
-        if (result instanceof byte[] bytes) {
-            String contentType = getContentType(context, method);
-            if (isJsonContentType(contentType)) {
-                // byte[] with JSON content type makes no sense; override to octet-stream
-                contentType = MediaType.APPLICATION_OCTET_STREAM;
-            }
-            context.response().putHeader("Content-Type", contentType);
-            context.response().setStatusCode(200).end(Buffer.buffer(bytes));
-            return;
-        }
-
-        // Get the content type
-        String contentType = getContentType(context, method);
-
-        try {
-            byte[] responseBody = convertToResponseBody(result, contentType, providers.jsonb());
-            context.response().setStatusCode(200).putHeader("Content-Type", contentType).end(Buffer.buffer(responseBody));
-        } catch (Exception e) {
-            handleException(context, e, providers);
+        } catch (Exception failure) {
+            handleException(context, failure, providers);
         }
     }
 
@@ -186,7 +152,7 @@ public class ResponseHandler {
                 }
             });
         }
-        if (contentType != null && !contentType.isEmpty()) target.putHeader("Content-Type", contentType);
+        if (contentType != null && !contentType.isEmpty()) target.putHeader(HttpHeaders.CONTENT_TYPE, contentType);
         if (body == null) {
             target.end();
         } else {
@@ -329,10 +295,7 @@ public class ResponseHandler {
         // Get the status code for the exception
         int statusCode = ExceptionStatusMapper.getStatusCode(exception);
 
-        log.error(
-                "Error handling request: " + context.request().method() + " "
-                        + context.request().path(),
-                exception);
+        log.error("Error handling request: {} {}", context.request().method(), context.request().path(), exception);
         String message = exception.getMessage();
         if (message == null) {
             message = exception.getClass().getSimpleName();
@@ -348,7 +311,7 @@ public class ResponseHandler {
         }
         context.response()
                 .setStatusCode(statusCode)
-                .putHeader("Content-Type", MediaType.TEXT_PLAIN)
+                .putHeader(HttpHeaders.CONTENT_TYPE, MediaType.TEXT_PLAIN)
                 .end(message);
     }
 

@@ -5,9 +5,11 @@ import tools.jackson.databind.ObjectMapper;
 import com.guicedee.client.IGuiceContext;
 import io.vertx.core.json.JsonObject;
 import io.vertx.ext.web.RoutingContext;
+import io.vertx.ext.web.RequestBody;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.HttpHeaders;
+import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.UriInfo;
 import lombok.extern.log4j.Log4j2;
 
@@ -16,15 +18,21 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
+import java.util.UUID;
+import java.util.function.Function;
 
 import static com.guicedee.modules.services.jsonrepresentation.ObjectBinderKeys.DefaultObjectMapper;
+import static java.util.Map.entry;
 
 /**
  * Extracts method parameters for Jakarta REST-style endpoints.
@@ -36,6 +44,17 @@ import static com.guicedee.modules.services.jsonrepresentation.ObjectBinderKeys.
  */
 @Log4j2
 public class ParameterExtractor {
+    private static final Map<Class<?>, Function<String, ?>> SIMPLE_CONVERTERS = Map.ofEntries(
+            entry(int.class, Integer::valueOf), entry(Integer.class, Integer::valueOf),
+            entry(long.class, Long::valueOf), entry(Long.class, Long::valueOf),
+            entry(double.class, Double::valueOf), entry(Double.class, Double::valueOf),
+            entry(float.class, Float::valueOf), entry(Float.class, Float::valueOf),
+            entry(boolean.class, Boolean::valueOf), entry(Boolean.class, Boolean::valueOf),
+            entry(short.class, Short::valueOf), entry(Short.class, Short::valueOf),
+            entry(byte.class, Byte::valueOf), entry(Byte.class, Byte::valueOf),
+            entry(char.class, value -> value.charAt(0)), entry(Character.class, value -> value.charAt(0)),
+            entry(UUID.class, UUID::fromString), entry(BigDecimal.class, BigDecimal::new),
+            entry(BigInteger.class, BigInteger::new));
 
     /**
      * Extracts parameters for a method from the routing context.
@@ -91,124 +110,82 @@ public class ParameterExtractor {
      * @return The parameter value, or {@code null} when unavailable
      */
     private static Object extractParameter(Parameter parameter, RoutingContext context, JsonbResolvers resolvers) {
-        // Check if the parameter is the RoutingContext itself
-        if (parameter.getType().equals(RoutingContext.class)) {
+        Class<?> type = parameter.getType();
+        if (type == RoutingContext.class) {
             return context;
         }
-        if (parameter.getType() == UriInfo.class && parameter.isAnnotationPresent(Context.class)) {
+        if (type == UriInfo.class && parameter.isAnnotationPresent(Context.class)) {
             return RestUriInfo.forRequest(context);
         }
 
-        // Check for parameter annotations
         for (Annotation annotation : parameter.getAnnotations()) {
-            if (annotation instanceof PathParam) {
-                String name = ((PathParam) annotation).value();
-                return convertValue(context.pathParam(name), parameter.getType());
-            } else if (annotation instanceof QueryParam) {
-                return extractQueryParameter(parameter, context, ((QueryParam) annotation).value());
-            } else if (annotation instanceof HeaderParam) {
-                String name = ((HeaderParam) annotation).value();
-                return convertValue(context.request().getHeader(name), parameter.getType());
-            } else if (annotation instanceof CookieParam) {
-                String name = ((CookieParam) annotation).value();
-                return context.request().getCookie(name) != null
-                        ? convertValue(context.request().getCookie(name).getValue(), parameter.getType())
-                        : null;
-            } else if (annotation instanceof FormParam) {
-                String name = ((FormParam) annotation).value();
-                return convertValue(context.request().getFormAttribute(name), parameter.getType());
-            } else if (annotation instanceof MatrixParam) {
-                // Matrix parameters are part of the path segment
-                // For example: /path;name=value
-                // This is a bit more complex to extract
-                String name = ((MatrixParam) annotation).value();
-                String path = context.request().path();
-                String[] segments = path.split("/");
-                for (String segment : segments) {
-                    if (segment.contains(";")) {
-                        String[] matrixParams = segment.split(";");
-                        for (int i = 1; i < matrixParams.length; i++) {
-                            String[] keyValue = matrixParams[i].split("=");
-                            if (keyValue.length == 2 && keyValue[0].equals(name)) {
-                                return convertValue(keyValue[1], parameter.getType());
-                            }
-                        }
-                    }
+            switch (annotation) {
+                case PathParam path -> { return convertValue(context.pathParam(path.value()), type); }
+                case QueryParam query -> { return extractQueryParameter(parameter, context, query.value()); }
+                case HeaderParam header -> { return convertValue(context.request().getHeader(header.value()), type); }
+                case CookieParam cookie -> {
+                    var value = context.request().getCookie(cookie.value());
+                    return value == null ? null : convertValue(value.getValue(), type);
                 }
-                return null;
-            } else if (annotation instanceof BeanParam) {
-                // BeanParam is used to inject a bean with properties annotated with @PathParam, @QueryParam, etc.
-                // This is more complex and would require reflection to set properties on the bean
-                // For simplicity, we'll return null for now
-                return null;
-            }
-        }
-
-        // If no annotation is found, try to extract from request body
-        // Handle raw byte[] parameters — return the buffer bytes directly
-        if (parameter.getType() == byte[].class) {
-            if (context.body() != null
-                    && context.body().buffer() != null
-                    && context.body().buffer().length() > 0) {
-                return context.body().buffer().getBytes();
-            }
-            return null;
-        }
-
-        String bodyString = null;
-        if (context.body() != null
-                && context.body().buffer() != null
-                && context.body().buffer().length() > 0) {
-            bodyString = context.body().asString();
-        }
-        // Fallback: read directly from the raw buffer when asString() returned nothing usable
-        if ((bodyString == null || bodyString.isEmpty())
-                && context.body() != null
-                && context.body().buffer() != null) {
-            bodyString = context.body().buffer().toString();
-        }
-
-        if (bodyString != null && !bodyString.isEmpty()) {
-            Class<?> targetType = parameter.getType();
-            Type genericType = parameter.getParameterizedType();
-            log.trace(
-                    "Deserializing request body to type: {} (generic: {}) from body: {}",
-                    targetType.getName(),
-                    genericType.getTypeName(),
-                    bodyString);
-            // If the target type is String, return as-is
-            if (targetType.equals(String.class)) {
-                if (context.parsedHeaders().contentType().value().equalsIgnoreCase("application/json")) {
-                    JsonObject body = context.body().asJsonObject();
-                    return body.mapTo(targetType);
+                case FormParam form -> { return convertValue(context.request().getFormAttribute(form.value()), type); }
+                case MatrixParam matrix -> { return convertValue(findMatrixValue(context.request().path(), matrix.value()), type); }
+                case BeanParam ignored -> { return null; }
+                default -> {
+                    // Annotations such as @DefaultValue do not identify the parameter source.
                 }
-                return bodyString;
-            }
-
-            var jsonb = resolvers.resolve(targetType, context.request().getHeader(HttpHeaders.CONTENT_TYPE));
-            if (jsonb != null) {
-                return jsonb.fromJson(bodyString, genericType);
-            }
-
-            // Use the Guiced Jackson codec when the application has no matching context.
-            try {
-                ObjectMapper mapper = IGuiceContext.get(DefaultObjectMapper);
-                // Build a JavaType from the full generic type so that collections/arrays
-                // honour the element type (e.g. List<MyDTO> instead of List<LinkedHashMap>)
-                JavaType javaType = mapper.getTypeFactory().constructType(genericType);
-                return mapper.readValue(bodyString, javaType);
-            } catch (Exception e) {
-                log.error(
-                        "Failed to deserialize request body to type: {} from body: {}",
-                        targetType.getName(),
-                        bodyString,
-                        e);
-                // If ObjectMapper deserialization fails, try simple type conversion as last resort
-                return convertValue(bodyString, targetType);
             }
         }
+        return extractBody(parameter, context, resolvers);
+    }
 
+    private static String findMatrixValue(String path, String name) {
+        for (String segment : path.split("/")) {
+            String[] matrixParams = segment.split(";");
+            for (int i = 1; i < matrixParams.length; i++) {
+                String[] keyValue = matrixParams[i].split("=");
+                if (keyValue.length == 2 && keyValue[0].equals(name)) {
+                    return keyValue[1];
+                }
+            }
+        }
         return null;
+    }
+
+    private static Object extractBody(Parameter parameter, RoutingContext context, JsonbResolvers resolvers) {
+        RequestBody body = context.body();
+        var buffer = body == null ? null : body.buffer();
+        if (buffer == null || buffer.length() == 0) return null;
+
+        Class<?> targetType = parameter.getType();
+        if (targetType == byte[].class) return buffer.getBytes();
+
+        String bodyString = body.asString();
+        if (bodyString == null || bodyString.isEmpty()) bodyString = buffer.toString();
+        if (bodyString.isEmpty()) return null;
+
+        Type genericType = parameter.getParameterizedType();
+        log.trace("Deserializing request body to type: {} (generic: {}) from body: {}",
+                targetType.getName(), genericType.getTypeName(), bodyString);
+        if (targetType == String.class) {
+            if (MediaType.APPLICATION_JSON.equalsIgnoreCase(context.parsedHeaders().contentType().value())) {
+                JsonObject json = body.asJsonObject();
+                return json.mapTo(targetType);
+            }
+            return bodyString;
+        }
+
+        var jsonb = resolvers.resolve(targetType, context.request().getHeader(HttpHeaders.CONTENT_TYPE));
+        if (jsonb != null) return jsonb.fromJson(bodyString, genericType);
+
+        try {
+            ObjectMapper mapper = IGuiceContext.get(DefaultObjectMapper);
+            JavaType javaType = mapper.getTypeFactory().constructType(genericType);
+            return mapper.readValue(bodyString, javaType);
+        } catch (Exception failure) {
+            log.error("Failed to deserialize request body to type: {} from body: {}",
+                    targetType.getName(), bodyString, failure);
+            return convertValue(bodyString, targetType);
+        }
     }
 
     private static Object extractQueryParameter(Parameter parameter, RoutingContext context, String name) {
@@ -271,51 +248,33 @@ public class ParameterExtractor {
      *
      * @param value The string value
      * @param type  The target type
-     * @param <T>   The target type
      * @return The converted value, or {@code null} when conversion is unsupported
      */
-    @SuppressWarnings("unchecked")
-    private static <T> T convertValue(String value, Class<T> type) {
-        if (value == null) {
-            return null;
-        }
+    private static Object convertValue(String value, Class<?> type) {
+        if (value == null || type == String.class) return value;
+        var converter = SIMPLE_CONVERTERS.get(type);
+        if (converter != null) return converter.apply(value);
+        return type.isEnum() ? enumValue(value, type) : convertWithFactory(value, type);
+    }
 
-        if (type.equals(String.class)) {
-            return (T) value;
-        } else if (type.equals(Integer.class) || type.equals(int.class)) {
-            return (T) Integer.valueOf(value);
-        } else if (type.equals(Long.class) || type.equals(long.class)) {
-            return (T) Long.valueOf(value);
-        } else if (type.equals(Double.class) || type.equals(double.class)) {
-            return (T) Double.valueOf(value);
-        } else if (type.equals(Float.class) || type.equals(float.class)) {
-            return (T) Float.valueOf(value);
-        } else if (type.equals(Boolean.class) || type.equals(boolean.class)) {
-            return (T) Boolean.valueOf(value);
-        } else if (type.equals(Short.class) || type.equals(short.class)) {
-            return (T) Short.valueOf(value);
-        } else if (type.equals(Byte.class) || type.equals(byte.class)) {
-            return (T) Byte.valueOf(value);
-        } else if (type.equals(Character.class) || type.equals(char.class)) {
-            return (T) Character.valueOf(value.charAt(0));
-        } else if (type.isEnum()) {
-            return (T) Enum.valueOf((Class<Enum>) type, value);
-        } else if (type.equals(java.util.UUID.class)) {
-            return (T) java.util.UUID.fromString(value);
-        } else if (type.equals(java.math.BigDecimal.class)) {
-            return (T) new java.math.BigDecimal(value);
-        } else if (type.equals(java.math.BigInteger.class)) {
-            return (T) new java.math.BigInteger(value);
+    private static Enum<?> enumValue(String value, Class<?> type) {
+        for (Object constant : type.getEnumConstants()) {
+            Enum<?> candidate = (Enum<?>) constant;
+            if (candidate.name().equals(value)) return candidate;
         }
+        throw new IllegalArgumentException("No enum constant " + type.getCanonicalName() + "." + value);
+    }
 
+    private static Object convertWithFactory(String value, Class<?> type) {
         // JAX-RS 3.2 fallback: try static valueOf(String), fromString(String), then String constructor
         try {
             java.lang.reflect.Method valueOf = type.getDeclaredMethod("valueOf", String.class);
             if (java.lang.reflect.Modifier.isStatic(valueOf.getModifiers())
                     && type.isAssignableFrom(valueOf.getReturnType())) {
-                return (T) valueOf.invoke(null, value);
+                return valueOf.invoke(null, value);
             }
         } catch (NoSuchMethodException ignored) {
+            // Try fromString next when valueOf is absent.
         } catch (Exception e) {
             log.trace("valueOf(String) failed for type {}: {}", type.getName(), e.getMessage());
         }
@@ -323,16 +282,17 @@ public class ParameterExtractor {
             java.lang.reflect.Method fromString = type.getDeclaredMethod("fromString", String.class);
             if (java.lang.reflect.Modifier.isStatic(fromString.getModifiers())
                     && type.isAssignableFrom(fromString.getReturnType())) {
-                return (T) fromString.invoke(null, value);
+                return fromString.invoke(null, value);
             }
         } catch (NoSuchMethodException ignored) {
+            // Try a String constructor when fromString is absent.
         } catch (Exception e) {
             log.trace("fromString(String) failed for type {}: {}", type.getName(), e.getMessage());
         }
         try {
-            java.lang.reflect.Constructor<T> ctor = type.getDeclaredConstructor(String.class);
-            return ctor.newInstance(value);
+            return type.getDeclaredConstructor(String.class).newInstance(value);
         } catch (NoSuchMethodException ignored) {
+            // This type offers none of the supported string conversions.
         } catch (Exception e) {
             log.trace("String constructor failed for type {}: {}", type.getName(), e.getMessage());
         }

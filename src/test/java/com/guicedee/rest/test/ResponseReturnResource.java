@@ -1,6 +1,7 @@
 package com.guicedee.rest.test;
 
 import io.smallrye.mutiny.Uni;
+import io.vertx.core.Future;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
@@ -15,6 +16,12 @@ import jakarta.ws.rs.core.Response;
 @Path("response-test")
 @Produces(MediaType.APPLICATION_JSON)
 public class ResponseReturnResource {
+
+    @GET
+    @Path("future-bytes")
+    public Future<byte[]> futureBytes() {
+        return Future.succeededFuture(new byte[] {0, 42, (byte) 255});
+    }
 
     @GET
     @Path("direct")

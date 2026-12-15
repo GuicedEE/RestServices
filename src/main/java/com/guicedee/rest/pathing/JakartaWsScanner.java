@@ -7,7 +7,6 @@ import com.guicedee.client.Environment;
 
 import com.guicedee.rest.services.GuiceRestInjectionProvider;
 import io.github.classgraph.ClassInfo;
-import io.github.classgraph.ClassInfoList;
 import io.github.classgraph.ScanResult;
 import jakarta.ws.rs.ApplicationPath;
 import jakarta.ws.rs.Path;
@@ -18,6 +17,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.LinkedHashSet;
+import java.util.Set;
 
 /**
  * Discovers Jakarta REST resources through SPI and the optional ClassGraph scan.
@@ -96,45 +96,24 @@ public class JakartaWsScanner {
      * @return A list of concrete, non-inner, non-static resource classes
      */
     public static List<Class<?>> scanForResourceClasses(ScanResult scanResult, String packageFilter) {
-        List<Class<?>> resourceClasses = new ArrayList<>();
+        Set<Class<?>> resourceClasses = new LinkedHashSet<>();
+        addScannedResources(scanResult.getClassesWithAnnotation(ApplicationPath.class), packageFilter, resourceClasses);
+        addScannedResources(scanResult.getClassesWithAnnotation(Path.class), packageFilter, resourceClasses);
+        return new ArrayList<>(resourceClasses);
+    }
 
-        // Get classes with @ApplicationPath or @Path annotations
-        // ClassInfoList is immutable, so we need to create a new list and add all elements
-        ClassInfoList applicationPathClasses = scanResult.getClassesWithAnnotation(ApplicationPath.class);
-        ClassInfoList pathClasses = scanResult.getClassesWithAnnotation(Path.class);
-
-        // Filter and add to combined list
-        for (ClassInfo classInfo : applicationPathClasses) {
-            if (matchesPackage(classInfo.getPackageName(), packageFilter)) {
-                if (!classInfo.isAbstract()
-                        && !classInfo.isInterface()
-                        && !classInfo.isNestedClass()
-                        && !classInfo.isStatic()) {
-                    try {
-                        resourceClasses.add(ClassLoading.loadClass(classInfo));
-                    } catch (Exception ignored) {
-                    }
-                }
+    private static void addScannedResources(Iterable<ClassInfo> classes, String packageFilter, Set<Class<?>> resources) {
+        for (ClassInfo candidate : classes) {
+            if (!matchesPackage(candidate.getPackageName(), packageFilter) || candidate.isAbstract()
+                    || candidate.isInterface() || candidate.isNestedClass() || candidate.isStatic()) {
+                continue;
+            }
+            try {
+                resources.add(ClassLoading.loadClass(candidate));
+            } catch (Exception failure) {
+                log.debug("Skipping REST resource class {} because it could not be loaded", candidate.getName(), failure);
             }
         }
-        for (ClassInfo classInfo : pathClasses) {
-            if (matchesPackage(classInfo.getPackageName(), packageFilter)) {
-                if (!classInfo.isAbstract()
-                        && !classInfo.isInterface()
-                        && !classInfo.isNestedClass()
-                        && !classInfo.isStatic()) {
-                    try {
-                        Class<?> resourceClass = ClassLoading.loadClass(classInfo);
-                        if (!resourceClasses.contains(resourceClass)) {
-                            resourceClasses.add(resourceClass);
-                        }
-                    } catch (Exception ignored) {
-                    }
-                }
-            }
-        }
-
-        return resourceClasses;
     }
 
     /**
@@ -169,8 +148,8 @@ public class JakartaWsScanner {
         // Use GuiceRestInjectionProvider to get an instance of the resource class
         try {
             return GuiceRestInjectionProvider.getInstance(resourceClass);
-        } catch (Throwable T) {
-            log.error("Failed to create resource instance for class: " + resourceClass.getName(), T);
+        } catch (Exception failure) {
+            log.error("Failed to create resource instance for class: {}", resourceClass.getName(), failure);
             return null;
         }
     }

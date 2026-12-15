@@ -251,7 +251,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
                         applyDecision(context, decision, dispatcher);
                     }
                 });
-            } catch (Throwable failure) {
+            } catch (Exception failure) {
                 logger.error("Error invoking subresource locator", failure);
                 ResponseHandler.handleException(context, failure, providers);
             }
@@ -335,7 +335,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
                         }
                         ResponseHandler.processResponse(context, result, method, resourceInfo.providers());
                     });
-                } catch (Throwable e) {
+                } catch (Exception e) {
                     logger.error("Error handling request", e);
                     ResponseHandler.handleException(context, e, resourceInfo.providers());
                 }

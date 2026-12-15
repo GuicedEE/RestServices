@@ -114,12 +114,7 @@ public class SecurityHandler {
             return false;
         }
 
-        if (resourceClass.isAnnotationPresent(RolesAllowed.class)) {
-            return true;
-        }
-
-        // Default to not requiring authentication
-        return false;
+        return resourceClass.isAnnotationPresent(RolesAllowed.class);
     }
 
     /**
@@ -204,7 +199,7 @@ public class SecurityHandler {
 
         if (rolesAllowed.isEmpty()) {
             // No roles allowed, deny all
-            logger.debug("No roles allowed for method: " + method.getName());
+            logger.debug("No roles allowed for method: {}", method.getName());
             return null; // Authorization will be handled manually in isAuthorized
         }
 
@@ -216,7 +211,7 @@ public class SecurityHandler {
 
                 // In Vert.x 5, we use the AuthorizationHandler.create() method to create an authorization handler
                 // The handler will check if the user has any of the required roles
-                logger.info("Created authorization handler for roles: " + rolesAllowed);
+                logger.info("Created authorization handler for roles: {}", rolesAllowed);
 
                 return authorizationHandler;
             } catch (Exception e) {

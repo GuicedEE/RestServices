@@ -3,6 +3,7 @@ package com.guicedee.rest.test;
 import com.guicedee.client.IGuiceContext;
 import com.guicedee.client.utils.LogUtils;
 import io.vertx.core.Vertx;
+import jakarta.ws.rs.core.MediaType;
 import org.junit.jupiter.api.*;
 
 import java.net.URI;
@@ -102,6 +103,17 @@ public class ResponseReturnTest {
         assertEquals(
                 "uni-test-value",
                 response.headers().firstValue("X-Custom-Header").orElse(null));
+    }
+
+    @Test
+    void futureByteResultUsesOctetStreamAndKeepsExactBytes() throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:8080/rest/response-test/future-bytes"))
+                .timeout(Duration.ofSeconds(5))
+                .build();
+        var response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200, response.statusCode());
+        assertEquals(MediaType.APPLICATION_OCTET_STREAM, response.headers().firstValue("Content-Type").orElseThrow());
+        assertArrayEquals(new byte[] {0, 42, (byte) 255}, response.body());
     }
 
     private HttpResponse<String> get(String path) throws Exception {

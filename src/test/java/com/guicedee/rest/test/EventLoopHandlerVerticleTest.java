@@ -5,10 +5,13 @@ import com.guicedee.vertx.spi.Verticle;
 import com.guicedee.vertx.spi.VerticleBuilder;
 import io.vertx.core.ThreadingModel;
 import io.vertx.core.Vertx;
+import io.vertx.core.http.HttpServerResponse;
 import io.vertx.ext.web.Router;
+import io.vertx.ext.web.RoutingContext;
 import org.junit.jupiter.api.*;
 
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
@@ -48,6 +51,41 @@ public class EventLoopHandlerVerticleTest {
         VerticleBuilder.getVerticleAnnotations().clear();
         if (vertx != null) {
             vertx.close();
+        }
+    }
+
+    @Test
+    @Order(8)
+    void interruptedWorkerWaitRestoresCallerInterruptStatus() throws Exception {
+        var resourceMethod = Object.class.getMethod("toString");
+        var releaseWorker = new CountDownLatch(1);
+        var response = (HttpServerResponse) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[] {HttpServerResponse.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("ended")) return true;
+                    throw new AssertionError(method);
+                });
+        var context = (RoutingContext) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[] {RoutingContext.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("response")) return response;
+                    throw new AssertionError(method);
+                });
+
+        Thread.currentThread().interrupt();
+        try {
+            String result = EventLoopHandler.executeTaskWithResult(vertx, context, () -> {
+                try {
+                    releaseWorker.await();
+                    return "worker result";
+                } catch (InterruptedException failure) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(failure);
+                }
+            }, resourceMethod);
+            assertNull(result);
+            assertTrue(Thread.currentThread().isInterrupted(), "waiting for a worker consumed the caller interrupt");
+        } finally {
+            Thread.interrupted();
+            releaseWorker.countDown();
         }
     }
 
