@@ -14,9 +14,15 @@ import lombok.extern.log4j.Log4j2;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
+import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
 
 import static com.guicedee.modules.services.jsonrepresentation.ObjectBinderKeys.DefaultObjectMapper;
 
@@ -99,8 +105,7 @@ public class ParameterExtractor {
                 String name = ((PathParam) annotation).value();
                 return convertValue(context.pathParam(name), parameter.getType());
             } else if (annotation instanceof QueryParam) {
-                String name = ((QueryParam) annotation).value();
-                return convertValue(context.request().getParam(name), parameter.getType());
+                return extractQueryParameter(parameter, context, ((QueryParam) annotation).value());
             } else if (annotation instanceof HeaderParam) {
                 String name = ((HeaderParam) annotation).value();
                 return convertValue(context.request().getHeader(name), parameter.getType());
@@ -204,6 +209,58 @@ public class ParameterExtractor {
         }
 
         return null;
+    }
+
+    private static Object extractQueryParameter(Parameter parameter, RoutingContext context, String name) {
+        Class<?> targetType = parameter.getType();
+        DefaultValue defaultValue = parameter.getAnnotation(DefaultValue.class);
+        String fallback = defaultValue == null ? null : defaultValue.value();
+        if (targetType != List.class && targetType != Set.class && targetType != SortedSet.class) {
+            String value = context.request().getParam(name);
+            return convertQueryValue(value == null ? fallback : value, targetType);
+        }
+
+        if (!(parameter.getParameterizedType() instanceof ParameterizedType collectionType)) {
+            throw new IllegalArgumentException("Query parameter collection requires an element type: " + parameter);
+        }
+        Type element = collectionType.getActualTypeArguments()[0];
+        if (element instanceof ParameterizedType parameterizedElement) {
+            element = parameterizedElement.getRawType();
+        }
+        if (!(element instanceof Class<?> elementType)) {
+            throw new IllegalArgumentException("Unsupported query parameter element type: " + element);
+        }
+
+        List<String> values = context.request().params().getAll(name);
+        if (values.isEmpty() && fallback != null) {
+            values = List.of(fallback);
+        }
+        var converted = new ArrayList<Object>(values.size());
+        for (String value : values) {
+            converted.add(convertQueryValue(value, elementType));
+        }
+        if (targetType == Set.class) {
+            return Collections.unmodifiableSet(new LinkedHashSet<>(converted));
+        }
+        if (targetType == SortedSet.class) {
+            return Collections.unmodifiableSortedSet(new TreeSet<>(converted));
+        }
+        return Collections.unmodifiableList(converted);
+    }
+
+    private static Object convertQueryValue(String value, Class<?> type) {
+        if (value == null) return null;
+        try {
+            Object converted = convertValue(value, type);
+            if (converted == null) {
+                throw new IllegalArgumentException("Cannot convert query parameter to " + type.getTypeName());
+            }
+            return converted;
+        } catch (WebApplicationException failure) {
+            throw failure;
+        } catch (IllegalArgumentException | IndexOutOfBoundsException failure) {
+            throw new NotFoundException(failure);
+        }
     }
 
     /**

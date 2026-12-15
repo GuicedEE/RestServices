@@ -1,6 +1,7 @@
 package com.guicedee.rest.test;
 
 import com.guicedee.rest.pathing.ParameterExtractor;
+import io.vertx.core.MultiMap;
 import io.vertx.core.http.HttpServerRequest;
 import io.vertx.ext.web.RoutingContext;
 import jakarta.ws.rs.*;
@@ -8,7 +9,10 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.SortedSet;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class ParameterDefaultsTest {
@@ -34,12 +38,26 @@ public class ParameterDefaultsTest {
             @FormParam("absent") int form,
             @MatrixParam("absent") int matrix) {}
 
+    public void collections(
+            @QueryParam("i") Integer first,
+            @QueryParam("i") List<Integer> repeated,
+            @QueryParam("i") Set<Integer> unique,
+            @QueryParam("i") SortedSet<Integer> sorted,
+            @QueryParam("text") @DefaultValue("fallback") List<String> text) {}
+
     private Object[] extract(String name, Map<String, String> values) {
+        MultiMap query = MultiMap.caseInsensitiveMultiMap();
+        values.forEach(query::add);
+        return extract(name, query);
+    }
+
+    private Object[] extract(String name, MultiMap values) {
         HttpServerRequest request = (HttpServerRequest) Proxy.newProxyInstance(
                 getClass().getClassLoader(),
                 new Class<?>[] {HttpServerRequest.class},
                 (proxy, method, args) -> switch (method.getName()) {
-                    case "getParam" -> values.get(args[0]);
+                    case "getParam" -> values.get((String) args[0]);
+                    case "params" -> values;
                     case "path" -> "/resource";
                     default -> null;
                 });
@@ -83,6 +101,47 @@ public class ParameterDefaultsTest {
                 extract(
                         "primitives",
                         Map.of("b", "true", "c", "Z", "y", "1", "s", "2", "i", "3", "l", "4", "f", "5", "d", "6")));
-        assertThrows(NumberFormatException.class, () -> extract("defaults", Map.of("i", "invalid")));
+        NotFoundException failure = assertThrows(NotFoundException.class,
+                () -> extract("defaults", Map.of("i", "invalid")));
+        assertEquals(404, failure.getResponse().getStatus());
+        assertInstanceOf(NumberFormatException.class, failure.getCause());
+    }
+
+    @Test
+    void queryCollectionsPreserveTheirOrderAndMultiplicityContracts() {
+        MultiMap query = MultiMap.caseInsensitiveMultiMap()
+                .add("i", "3").add("i", "1").add("i", "3")
+                .add("text", "").add("text", "a,b");
+        Object[] result = extract("collections", query);
+
+        assertEquals(3, result[0]);
+        assertEquals(List.of(3, 1, 3), result[1]);
+        assertEquals(Set.of(1, 3), result[2]);
+        SortedSet<?> sorted = assertInstanceOf(SortedSet.class, result[3]);
+        assertIterableEquals(List.of(1, 3), sorted);
+        assertEquals(List.of("", "a,b"), result[4]);
+        assertThrows(UnsupportedOperationException.class, ((List<?>) result[1])::clear);
+        assertThrows(UnsupportedOperationException.class, ((Set<?>) result[2])::clear);
+        assertThrows(UnsupportedOperationException.class, sorted::clear);
+    }
+
+    @Test
+    void missingQueryCollectionsAreEmptyOrContainOneDefaultValue() {
+        Object[] result = extract("collections", Map.of());
+
+        assertNull(result[0]);
+        assertEquals(List.of(), result[1]);
+        assertEquals(Set.of(), result[2]);
+        assertTrue(assertInstanceOf(SortedSet.class, result[3]).isEmpty());
+        assertEquals(List.of("fallback"), result[4]);
+    }
+
+    @Test
+    void malformedRepeatedQueryValueProducesNotFound() {
+        MultiMap query = MultiMap.caseInsensitiveMultiMap().add("i", "3").add("i", "invalid");
+        NotFoundException failure = assertThrows(NotFoundException.class, () -> extract("collections", query));
+
+        assertEquals(404, failure.getResponse().getStatus());
+        assertInstanceOf(NumberFormatException.class, failure.getCause());
     }
 }
