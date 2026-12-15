@@ -55,6 +55,11 @@ public class ParallelVerticleRestTest {
      * Prints a timing summary table and checks that requests overlapped in time.
      */
     private void logTimingsAndAssertParallel(String testName, List<RequestTiming> timings) {
+        logTimingsAndAssertParallel(testName, timings, true);
+    }
+
+    private void logTimingsAndAssertParallel(
+            String testName, List<RequestTiming> timings, boolean requireDistinctClientThreads) {
         timings.sort(Comparator.comparingLong(RequestTiming::startMs));
 
         long earliest = timings.stream().mapToLong(RequestTiming::startMs).min().orElse(0);
@@ -94,13 +99,11 @@ public class ParallelVerticleRestTest {
         System.out.println("═══════════════════════════════════════════════════════════════");
         System.out.println();
 
-        // Prove parallelism: if requests ran sequentially, wallClock >= sumOfDurations.
-        // With true parallelism the wall-clock should be significantly less than the sum.
-        // We also verify at least 2 distinct threads were used.
-        long distinctThreads =
-                timings.stream().map(RequestTiming::threadName).distinct().count();
-        assertTrue(
-                distinctThreads >= 2, testName + ": Expected at least 2 distinct threads but got " + distinctThreads);
+        if (requireDistinctClientThreads) {
+            long distinctThreads = timings.stream().map(RequestTiming::threadName).distinct().count();
+            assertTrue(distinctThreads >= 2,
+                    testName + ": Expected at least 2 distinct client threads but got " + distinctThreads);
+        }
 
         // Check for time overlap: at least two requests must have overlapping [start, end] windows
         boolean foundOverlap = false;
@@ -694,7 +697,8 @@ public class ParallelVerticleRestTest {
             }
         }
 
-        logTimingsAndAssertParallel("testAsyncParallelAcrossVerticles", new ArrayList<>(timings));
+        // HttpClient can complete overlapping requests on the same callback thread.
+        logTimingsAndAssertParallel("testAsyncParallelAcrossVerticles", new ArrayList<>(timings), false);
     }
 
     // ─── Identical requests across verticles ────────────────────────────────

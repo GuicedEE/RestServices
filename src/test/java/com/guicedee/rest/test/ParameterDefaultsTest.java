@@ -1,11 +1,17 @@
 package com.guicedee.rest.test;
 
 import com.guicedee.rest.pathing.ParameterExtractor;
+import com.guicedee.rest.pathing.ParameterExtractor.ParameterInfo;
 import io.vertx.core.MultiMap;
+import io.vertx.core.buffer.Buffer;
+import io.vertx.core.http.Cookie;
 import io.vertx.core.http.HttpServerRequest;
+import io.vertx.ext.web.RequestBody;
 import io.vertx.ext.web.RoutingContext;
 import jakarta.ws.rs.*;
 import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.Arrays;
@@ -13,6 +19,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.SortedSet;
+
+import static com.guicedee.rest.pathing.ParameterExtractor.ParameterType.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class ParameterDefaultsTest {
@@ -51,6 +59,45 @@ public class ParameterDefaultsTest {
             @QueryParam("i") SortedSet<Integer> sorted,
             @QueryParam("text") @DefaultValue("fallback") List<String> text) {}
 
+    public void requestSources(@PathParam("id") int id,
+                               @HeaderParam("X-Count") short count,
+                               @CookieParam("visits") long visits,
+                               @FormParam("active") boolean active,
+                               @MatrixParam("size") int size,
+                               @BeanParam Object bean) {}
+
+    public void payload(byte[] bytes) {}
+
+    public void factories(@QueryParam("value") ByValueOf valueOf,
+                          @QueryParam("value") ByFromString fromString,
+                          @QueryParam("value") ByConstructor constructor) {}
+
+    public void unsupportedType(@QueryParam("value") Object unsupported) {}
+
+    public void wildcardCollection(@QueryParam("value") List<? extends Number> unsupported) {}
+
+    public record ByValueOf(String value) {
+        public static ByValueOf valueOf(String input) {
+            return new ByValueOf("valueOf:" + input);
+        }
+    }
+
+    public record ByFromString(String value) {
+        public static ByFromString valueOf(String input) {
+            throw new IllegalArgumentException(input);
+        }
+
+        public static ByFromString fromString(String input) {
+            return new ByFromString("fromString:" + input);
+        }
+    }
+
+    public record ByConstructor(String value) {
+        public static ByConstructor fromString(String input) {
+            throw new IllegalArgumentException(input);
+        }
+    }
+
     private Object[] extract(String name, Map<String, String> values) {
         MultiMap query = MultiMap.caseInsensitiveMultiMap();
         values.forEach(query::add);
@@ -62,24 +109,27 @@ public class ParameterDefaultsTest {
     }
 
     private Object[] extract(String name, MultiMap values, String path) {
-        HttpServerRequest request = (HttpServerRequest) Proxy.newProxyInstance(
-                getClass().getClassLoader(),
-                new Class<?>[] {HttpServerRequest.class},
+        HttpServerRequest request = proxy(HttpServerRequest.class,
                 (proxy, method, args) -> switch (method.getName()) {
                     case "getParam" -> values.get((String) args[0]);
                     case "params" -> values;
                     case "path" -> path;
                     default -> null;
                 });
-        RoutingContext context = (RoutingContext) Proxy.newProxyInstance(
-                getClass().getClassLoader(),
-                new Class<?>[] {RoutingContext.class},
+        RoutingContext context = proxy(RoutingContext.class,
                 (proxy, method, args) -> method.getName().equals("request") ? request : null);
-        Method method = Arrays.stream(getClass().getDeclaredMethods())
-                .filter(m -> m.getName().equals(name))
+        return ParameterExtractor.extractParameters(fixtureMethod(name), context);
+    }
+
+    private static Method fixtureMethod(String name) {
+        return Arrays.stream(ParameterDefaultsTest.class.getDeclaredMethods())
+                .filter(method -> method.getName().equals(name))
                 .findFirst()
                 .orElseThrow();
-        return ParameterExtractor.extractParameters(method, context);
+    }
+
+    private static <T> T proxy(Class<T> type, InvocationHandler handler) {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type}, handler));
     }
 
     @Test
@@ -165,5 +215,71 @@ public class ParameterDefaultsTest {
                 () -> extract("enumAndMatrix", Map.of("mode", "active")));
         assertEquals(404, failure.getResponse().getStatus());
         assertInstanceOf(IllegalArgumentException.class, failure.getCause());
+    }
+
+    @Test
+    void bindsPresentRequestSourcesAndDescribesTheirMetadata() {
+        HttpServerRequest request = proxy(HttpServerRequest.class, (proxy, method, args) -> switch (method.getName()) {
+            case "getHeader" -> "X-Count".equals(args[0]) ? "32767" : null;
+            case "getCookie" -> "visits".equals(args[0]) ? Cookie.cookie("visits", "2147483648") : null;
+            case "getFormAttribute" -> "active".equals(args[0]) ? "true" : null;
+            case "path" -> "/products;other=2;size/order;size=7";
+            default -> throw new AssertionError(method);
+        });
+        RoutingContext context = proxy(RoutingContext.class, (proxy, method, args) -> switch (method.getName()) {
+            case "request" -> request;
+            case "pathParam" -> "id".equals(args[0]) ? "42" : null;
+            default -> throw new AssertionError(method);
+        });
+
+        Method method = fixtureMethod("requestSources");
+        assertArrayEquals(new Object[] {42, Short.MAX_VALUE, 2147483648L, true, 7, null},
+                ParameterExtractor.extractParameters(method, context));
+        List<ParameterInfo> metadata = ParameterExtractor.getParameterInfo(method);
+        assertEquals(List.of(PATH, HEADER, COOKIE, FORM, MATRIX, BEAN),
+                metadata.stream().map(ParameterInfo::getType).toList());
+        assertEquals(List.of("id", "X-Count", "visits", "active", "size"),
+                metadata.subList(0, 5).stream().map(ParameterInfo::getName).toList());
+        assertEquals(List.of(int.class, short.class, long.class, boolean.class, int.class, Object.class),
+                metadata.stream().map(ParameterInfo::getJavaType).toList());
+    }
+
+    @Test
+    void binaryBodyPreservesBytesAndTreatsAnEmptyBufferAsAbsent() {
+        byte[] bytes = {0, 42, (byte) 255};
+        assertArrayEquals(bytes, assertInstanceOf(byte[].class, extractPayload(Buffer.buffer(bytes))));
+        assertNull(extractPayload(Buffer.buffer()));
+    }
+
+    private static Object extractPayload(Buffer buffer) {
+        RequestBody body = proxy(RequestBody.class, (proxy, method, args) -> {
+            assertEquals("buffer", method.getName());
+            return buffer;
+        });
+        RoutingContext context = proxy(RoutingContext.class, (proxy, method, args) -> {
+            assertEquals("body", method.getName());
+            return body;
+        });
+        return ParameterExtractor.extractParameters(fixtureMethod("payload"), context)[0];
+    }
+
+    @Test
+    void queryConversionFallsThroughThrowingFactoriesInOrder() {
+        assertArrayEquals(new Object[] {
+                        new ByValueOf("valueOf:example"), new ByFromString("fromString:example"),
+                        new ByConstructor("example")
+                },
+                extract("factories", Map.of("value", "example")));
+        NotFoundException failure = assertThrows(NotFoundException.class,
+                () -> extract("unsupportedType", Map.of("value", "example")));
+        assertEquals(404, failure.getResponse().getStatus());
+        assertInstanceOf(IllegalArgumentException.class, failure.getCause());
+    }
+
+    @Test
+    void queryCollectionWithWildcardElementTypeIsRejected() {
+        IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
+                () -> extract("wildcardCollection", Map.of("value", "1")));
+        assertTrue(failure.getMessage().startsWith("Unsupported query parameter element type:"));
     }
 }
