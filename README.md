@@ -5,7 +5,7 @@ REST supports explicit discovery without ClassGraph through `IGuiceDiscovery`. S
 See [request binding and consumed media types](REQUEST_BINDING.md) for primitive defaults and `@Consumes` validation before resource invocation.
 
 [![Build](https://github.com/GuicedEE/RestServices/actions/workflows/build.yml/badge.svg)](https://github.com/GuicedEE/RestServices/actions/workflows/build.yml)
-[![Maven Central](https://img.shields.io/maven-central/v/guiced.net/rest)](https://github.com/GuicedEE/RestServices)
+[![Maven Central](https://img.shields.io/maven-central/v/com.guicedee/rest)](https://github.com/GuicedEE/RestServices)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue)](https://www.apache.org/licenses/LICENSE-2.0)
 
 ![Java 25+](https://img.shields.io/badge/Java-25%2B-green)
@@ -21,7 +21,7 @@ Built on [Vert.x 5](https://vertx.io/) · [Jakarta REST](https://jakarta.ee/spec
 
 ```xml
 <dependency>
-  <groupId>guiced.net</groupId>
+  <groupId>com.guicedee</groupId>
   <artifactId>rest</artifactId>
 </dependency>
 ```
@@ -30,7 +30,7 @@ Built on [Vert.x 5](https://vertx.io/) · [Jakarta REST](https://jakarta.ee/spec
 <summary>Gradle (Kotlin DSL)</summary>
 
 ```kotlin
-implementation("guiced.net:rest:2.7.0-SNAPSHOT")
+implementation("com.guicedee:rest:2.7.0")
 ```
 </details>
 
@@ -146,7 +146,7 @@ Inject `@Context UriInfo` into a resource field, a resource method parameter, or
 
 `UriInfo` reports matched URI paths relative to the application and the matched resource instances in reverse matching order. The URI list includes matrix parameters, and `getMatchedURIs(false)` preserves path encoding.
 
-Guiced supplies the Jakarta REST runtime delegate, including URI and link builders. REST resources run on Vert.x. Add `guiced.net:rest-client` for outbound HTTP through Guiced’s injectable Vert.x client. An application using the Jakarta REST `ClientBuilder` API supplies its chosen provider.
+Guiced supplies the Jakarta REST runtime delegate, including URI and link builders. REST resources run on Vert.x. Add `com.guicedee:rest-client` for outbound HTTP through Guiced’s injectable Vert.x client. An application using the Jakarta REST `ClientBuilder` API supplies its chosen provider.
 
 ### Opting a JSON entity into JSON-B
 

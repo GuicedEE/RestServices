@@ -2,14 +2,14 @@
 <project xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://maven.apache.org/POM/4.1.0" xsi:schemaLocation="http://maven.apache.org/POM/4.1.0 http://maven.apache.org/xsd/maven-4.1.0.xsd">
     <modelVersion>4.1.0</modelVersion>
     <parent>
-        <groupId>guiced.net</groupId>
+        <groupId>com.guicedee</groupId>
         <artifactId>parent</artifactId>
-        <version>2.7.0-SNAPSHOT</version>
+        <version>2.7.0</version>
     </parent>
-    <groupId>guiced.net</groupId>
+    <groupId>com.guicedee</groupId>
     <artifactId>rest</artifactId>
     <packaging>jar</packaging>
-    <version>2.7.0-SNAPSHOT</version>
+    <version>2.7.0</version>
     <name>Guiced Rest Services</name>
     <description>An integration library for Rest services on vertx
     </description>
@@ -40,15 +40,15 @@
     </properties>
     <dependencies>
         <dependency>
-            <groupId>guiced.net.representations</groupId>
+            <groupId>com.guicedee.representations</groupId>
             <artifactId>json-representation</artifactId>
         </dependency>
         <dependency>
-            <groupId>guiced.net</groupId>
+            <groupId>com.guicedee</groupId>
             <artifactId>web</artifactId>
         </dependency>
         <dependency>
-            <groupId>guiced.net.representations</groupId>
+            <groupId>com.guicedee.representations</groupId>
             <artifactId>xml-representation</artifactId>
         </dependency>
         <dependency>
@@ -71,7 +71,7 @@
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>guiced.net</groupId>
+            <groupId>com.guicedee</groupId>
             <artifactId>telemetry</artifactId>
         </dependency>
     </dependencies>
@@ -91,10 +91,10 @@
                                 <bannedDependencies>
                                     <excludes>
                                         <exclude>org.jboss.resteasy:*</exclude>
-                                        <exclude>guiced.net.services:resteasy-core</exclude>
+                                        <exclude>com.guicedee.services:resteasy-core</exclude>
                                         <exclude>org.eclipse.yasson:yasson</exclude>
                                         <exclude>org.eclipse.parsson:parsson</exclude>
-                                        <exclude>guiced.net:cdi</exclude>
+                                        <exclude>com.guicedee:cdi</exclude>
                                         <exclude>jakarta.enterprise:jakarta.enterprise.cdi-api</exclude>
                                     </excludes>
                                 </bannedDependencies>
@@ -108,7 +108,7 @@
                 <artifactId>moditect-maven-plugin</artifactId>
             </plugin>
             <plugin>
-                <groupId>guiced.net.maven</groupId>
+                <groupId>com.guicedee.maven</groupId>
                 <artifactId>flatten-maven-plugin</artifactId>
             </plugin>
             <plugin>
@@ -147,42 +147,42 @@
     <dependencyManagement>
         <dependencies>
             <dependency>
-                <groupId>guiced.net</groupId>
+                <groupId>com.guicedee</groupId>
                 <artifactId>fasterxml-bom</artifactId>
                 <version>${guiced.version}</version>
                 <scope>import</scope>
                 <type>pom</type>
             </dependency>
             <dependency>
-                <groupId>guiced.net</groupId>
+                <groupId>com.guicedee</groupId>
                 <artifactId>standalone-bom</artifactId>
                 <version>${guiced.version}</version>
                 <scope>import</scope>
                 <type>pom</type>
             </dependency>
             <dependency>
-                <groupId>guiced.net</groupId>
+                <groupId>com.guicedee</groupId>
                 <artifactId>jakarta-bom</artifactId>
                 <version>${guiced.version}</version>
                 <scope>import</scope>
                 <type>pom</type>
             </dependency>
             <dependency>
-                <groupId>guiced.net</groupId>
+                <groupId>com.guicedee</groupId>
                 <artifactId>google-bom</artifactId>
                 <version>${guiced.version}</version>
                 <scope>import</scope>
                 <type>pom</type>
             </dependency>
             <dependency>
-                <groupId>guiced.net</groupId>
+                <groupId>com.guicedee</groupId>
                 <artifactId>apache-bom</artifactId>
                 <version>${guiced.version}</version>
                 <scope>import</scope>
                 <type>pom</type>
             </dependency>
             <dependency>
-                <groupId>guiced.net</groupId>
+                <groupId>com.guicedee</groupId>
                 <artifactId>tests-bom</artifactId>
                 <version>${guiced.version}</version>
                 <scope>import</scope>
