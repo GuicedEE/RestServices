@@ -9,11 +9,11 @@ import java.lang.annotation.Target;
  * Annotation for configuring CORS (Cross-Origin Resource Sharing) settings for REST services.
  *
  * <p>Values defined here can be overridden by system properties or environment variables,
- * allowing operators to change CORS behavior without code changes. When applied at
- * class or method level, the handler configuration will respect the closest annotation.</p>
+ * allowing operators to change CORS behavior without code changes. A method with its own path takes precedence over
+ * the resource class, its exact package and the Jakarta REST application, in that order.</p>
  */
 @Retention(RetentionPolicy.RUNTIME)
-@Target({ElementType.TYPE, ElementType.METHOD})
+@Target({ElementType.TYPE, ElementType.METHOD, ElementType.PACKAGE})
 public @interface Cors {
     /**
      * Allowed origins for CORS requests.

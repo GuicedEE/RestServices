@@ -4,8 +4,10 @@ import com.guicedee.client.Environment;
 import com.guicedee.rest.pathing.JakartaWsScanner;
 import com.guicedee.rest.pathing.PathHandler;
 import com.guicedee.rest.services.Cors;
+import io.vertx.core.Handler;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.ext.web.Router;
+import io.vertx.ext.web.RoutingContext;
 import io.vertx.ext.web.handler.CorsHandler;
 import jakarta.ws.rs.Path;
 import lombok.extern.log4j.Log4j2;
@@ -19,11 +21,12 @@ import java.util.stream.Collectors;
  *
  * <p>Configuration can be supplied via {@link Cors} annotations or overridden
  * by environment variables and system properties. When multiple annotations are
- * present, the most specific annotation (method over class over verticle) is used.</p>
+ * present, the most specific annotation (method, resource, package, application, verticle) is used.</p>
  */
 @Log4j2
 public class CorsHandlerConfigurator {
     private static final String CORS_ENABLED = "REST_CORS_ENABLED";
+    private static final String CORS_HANDLED = CorsHandlerConfigurator.class.getName() + ".handled";
     private static final String SUBPATH_WILDCARD = "/*";
 
     /**
@@ -33,8 +36,12 @@ public class CorsHandlerConfigurator {
      * @param verticleAnnotation The Cors annotation on the verticle class, if present
      */
     public static void configureCors(Router router, Cors verticleAnnotation) {
-        // Scan for resource classes with CORS annotations
-        var resources = JakartaWsScanner.discoverResources(null);
+        configureCors(router, verticleAnnotation, JakartaWsScanner.discoverResources(null));
+    }
+
+    /** Configure policies for the resource registrations mounted on this router. */
+    public static void configureCors(Router router, Cors verticleAnnotation,
+                                     List<JakartaWsScanner.ResourceInfo> resources) {
 
         // Collect all CORS annotations from different levels
         Map<String, Cors> corsAnnotations = collectCorsAnnotations(verticleAnnotation, resources);
@@ -45,24 +52,11 @@ public class CorsHandlerConfigurator {
             return;
         }
 
-        // Configure CORS handlers for each path
-        for (Map.Entry<String, Cors> entry : corsAnnotations.entrySet()) {
-            String path = entry.getKey();
-            if (path == null || path.isEmpty()) {
-                path = SUBPATH_WILDCARD;
-            }
-            Cors annotation = entry.getValue();
-
-            // Check if CORS is enabled for this annotation
-            boolean corsEnabled = isCorsEnabled(annotation);
-            if (!corsEnabled) {
-                log.debug("🔒 CORS is disabled for path: {}", path);
-                continue;
-            }
-
-            // Configure CORS handler for this path
-            configureCorsHandler(router, annotation, path);
-        }
+        // Register child paths before their parents. Ordinary requests continue through
+        // the router after CORS, so only the first matching policy may process them.
+        corsAnnotations.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey(Comparator.comparingInt(String::length).reversed()))
+                .forEach(entry -> configureCorsHandler(router, entry.getValue(), entry.getKey()));
     }
 
     private static void configureDefaultCors(Router router, List<JakartaWsScanner.ResourceInfo> resources) {
@@ -76,7 +70,7 @@ public class CorsHandlerConfigurator {
             String basePath = resource.getBasePath();
             if (basePath == null || basePath.isEmpty()) continue;
             String path = basePath.startsWith("/") ? basePath : "/" + basePath;
-            basePaths.add(path + SUBPATH_WILDCARD);
+            basePaths.add(path);
         }
         if (!basePaths.isEmpty()) {
             configureCorsHandler(router, null, basePaths.toArray(String[]::new));
@@ -88,9 +82,26 @@ public class CorsHandlerConfigurator {
      *
      * @param router The router to configure
      * @param corsAnnotation The Cors annotation, if present
-     * @param path The path to apply the CORS handler to, or null for all paths
+     * @param path Base paths covered by the policy
      */
     private static void configureCorsHandler(Router router, Cors corsAnnotation, String... path) {
+        CorsHandler cors = isCorsEnabled(corsAnnotation) ? createHandler(corsAnnotation) : null;
+        Handler<RoutingContext> handler = ctx -> {
+            // A disabled child policy must also suppress its parent's wildcard handler.
+            if (ctx.data().putIfAbsent(CORS_HANDLED, true) != null || cors == null) {
+                ctx.next();
+            } else {
+                cors.handle(ctx);
+            }
+        };
+        for (String p : path) {
+            String base = PathHandler.normalizePath(p);
+            if (!base.equals("/")) router.route(base).order(-1).handler(handler);
+            router.route(base.equals("/") ? SUBPATH_WILDCARD : base + SUBPATH_WILDCARD).order(-1).handler(handler);
+        }
+    }
+
+    private static CorsHandler createHandler(Cors corsAnnotation) {
         // Get allowed origins
         Set<String> allowedOrigins = getAllowedOrigins(corsAnnotation);
 
@@ -119,28 +130,11 @@ public class CorsHandlerConfigurator {
             log.debug("Added CORS origin: {}", origin);
         }
 
-        // Add the handler to the router
-        if (path == null || path.length == 0 || path[0] == null) {
-            router.route().order(-1).handler(corsHandler);
-            log.debug("Added CORS handler to all routes");
-        } else {
-            for (String p : path) {
-                if (p != null && !p.isEmpty()) {
-                    // Add handler for the exact path
-                    router.route(p).order(-1).handler(corsHandler);
-                    log.debug("Added CORS handler to exact path: {}", p);
-
-                    // Add handler for subpaths
-                    String subpaths = p + SUBPATH_WILDCARD;
-                    router.route(subpaths).order(-1).handler(corsHandler);
-                    log.debug("Added CORS handler to path with wildcard: {}", subpaths);
-                }
-            }
-        }
+        return corsHandler;
     }
 
     /**
-     * Collects CORS annotations from different levels (verticle, application, class, method).
+     * Collects CORS annotations from different levels (verticle, application, package, class, method).
      *
      * @param verticleAnnotation The Cors annotation on the verticle class, if present
      * @param resources The resource registrations to check for CORS annotations
@@ -164,13 +158,15 @@ public class CorsHandlerConfigurator {
     private static void collectResourceAnnotations(JakartaWsScanner.ResourceInfo resource, Map<String, Cors> annotations) {
         Class<?> resourceClass = resource.getResourceClass();
         Cors classAnnotation = resourceClass.getAnnotation(Cors.class);
+        if (classAnnotation == null) {
+            classAnnotation = resourceClass.getPackage().getAnnotation(Cors.class);
+        }
         if (classAnnotation == null && resource.getApplicationClass() != null) {
             classAnnotation = resource.getApplicationClass().getAnnotation(Cors.class);
         }
-        if (classAnnotation == null) return;
 
         String basePath = PathHandler.normalizePath(resource.getBasePath());
-        annotations.put(basePath, classAnnotation);
+        if (classAnnotation != null) annotations.put(basePath, classAnnotation);
         for (Method method : resourceClass.getMethods()) {
             Cors methodAnnotation = method.getAnnotation(Cors.class);
             if (methodAnnotation != null && method.isAnnotationPresent(Path.class)) {

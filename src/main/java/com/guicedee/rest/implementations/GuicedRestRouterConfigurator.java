@@ -40,7 +40,8 @@ public class GuicedRestRouterConfigurator implements VertxRouterConfigurator<Gui
 
         // Scan for resource classes to find the base paths
         Set<String> basePaths = new HashSet<>();
-        for (var resource : JakartaWsScanner.discoverResources(packageFilter)) {
+        var resources = JakartaWsScanner.discoverResources(packageFilter);
+        for (var resource : resources) {
             addRequestLogPaths(basePaths, resource.getBasePath());
         }
 
@@ -59,7 +60,7 @@ public class GuicedRestRouterConfigurator implements VertxRouterConfigurator<Gui
                 });
             }
             // Configure CORS
-            CorsHandlerConfigurator.configureCors(router, null);
+            CorsHandlerConfigurator.configureCors(router, null, resources);
         }
 
         return router;

@@ -2,6 +2,8 @@ package com.guicedee.rest.test;
 
 import com.guicedee.client.IGuiceContext;
 import com.guicedee.rest.implementations.CorsHandlerConfigurator;
+import com.guicedee.rest.pathing.JakartaWsScanner.ResourceInfo;
+import com.guicedee.rest.test.cors.OrderPolicies;
 import com.guicedee.rest.services.Cors;
 import io.vertx.core.Vertx;
 import io.vertx.core.http.HttpServer;
@@ -16,6 +18,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
@@ -105,6 +108,34 @@ class CorsHandlerConfiguratorTest {
         }
     }
 
+    @Test
+    void mostSpecificPolicyHandlesPreflightAndOrdinaryRequests() throws Exception {
+        Router router = Router.router(vertx);
+        CorsHandlerConfigurator.configureCors(router, null, List.of(
+                new ResourceInfo(OrderPolicies.class, "/orders", List.of()),
+                new ResourceInfo(OrderPolicies.Custom.class, "/custom", List.of())));
+        HttpServer server = startServer(router);
+        try {
+            for (String method : List.of("OPTIONS", "GET")) {
+                int success = method.equals("OPTIONS") ? 204 : 200;
+                assertEquals(success, send(server, method, "/orders", "https://package.example").statusCode());
+                var disabled = send(server, method, "/orders/internal", "https://package.example");
+                assertTrue(disabled.headers().firstValue("Access-Control-Allow-Origin").isEmpty());
+                assertEquals(success, send(server, method, "/custom", "https://class.example").statusCode());
+                assertEquals(403, send(server, method, "/custom", "https://package.example").statusCode());
+                for (String path : List.of("/orders/summary", "/custom/summary")) {
+                    var response = send(server, method, path, "https://reports.example");
+                    assertEquals(success, response.statusCode());
+                    assertEquals(List.of("https://reports.example"), response.headers().allValues("Access-Control-Allow-Origin"));
+                    assertEquals(403, send(server, method, path, "https://package.example").statusCode());
+                    assertEquals(403, send(server, method, path, "https://class.example").statusCode());
+                }
+            }
+        } finally {
+            close(server);
+        }
+    }
+
     private static HttpServer listen(Cors cors, Map<String, String> properties) throws Exception {
         Router router = Router.router(vertx);
         var previous = new LinkedHashMap<String, String>();
@@ -117,6 +148,10 @@ class CorsHandlerConfiguratorTest {
                 else System.setProperty(key, value);
             });
         }
+        return startServer(router);
+    }
+
+    private static HttpServer startServer(Router router) throws Exception {
         router.route().handler(context -> context.response().end("route handler"));
         return vertx.createHttpServer().requestHandler(router).listen(0, "127.0.0.1")
                 .toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);
@@ -126,7 +161,7 @@ class CorsHandlerConfiguratorTest {
             throws Exception {
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.actualPort() + path))
                 .timeout(TIMEOUT).header("Origin", origin).method(method, HttpRequest.BodyPublishers.noBody());
-        if ("OPTIONS".equals(method)) request.header("Access-Control-Request-Method", "POST");
+        if ("OPTIONS".equals(method)) request.header("Access-Control-Request-Method", path.endsWith("/summary") ? "GET" : "POST");
         return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 

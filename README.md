@@ -317,18 +317,46 @@ When a secured endpoint is hit:
 
 ### `@Cors` annotation
 
-Apply `@Cors` at the class or method level:
+Declare a shared policy on the resource package in `package-info.java`, or annotate a resource class. A method with its own `@Path` can override that policy. The first annotation wins in this order — method path, resource class, exact resource package, Jakarta REST application class, verticle. Methods sharing a path share its CORS policy.
 
 ```java
-@Path("/api")
-@Cors(
-    allowedOrigins = {"https://example.com"},
-    allowedMethods = {"GET", "POST"},
-    allowCredentials = true,
-    maxAgeSeconds = 3600
-)
-public class ApiResource { ... }
+@Cors(allowedOrigins = "https://app.example.com")
+package com.example.orders;
+
+import com.guicedee.rest.services.Cors;
 ```
+
+Package support starts in `2.8.0-SNAPSHOT`. Subpackages do not inherit the annotation. Each override supplies a complete policy, so omitted attributes use the annotation defaults.
+
+In this example, the storefront can submit orders. Only the reporting site can read the summary across origins.
+
+```java
+import com.guicedee.rest.services.Cors;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.Path;
+
+@Path("/api/orders")
+@Cors(
+    allowedOrigins = "https://app.example.com",
+    allowedMethods = {"POST", "OPTIONS"}
+)
+public class OrderResource {
+    @POST
+    public void submit(String order) { /* Save the order */ }
+
+    @GET
+    @Path("summary")
+    @Cors(allowedOrigins = "https://reports.example.com",
+          allowedMethods = {"GET", "OPTIONS"},
+          allowCredentials = false)
+    public String summary() {
+        return "12 orders";
+    }
+}
+```
+
+When upgrading, check preflight and ordinary requests for paths with method overrides. A broader resource policy no longer runs after the method policy. Using `@Cors(enabled = false)` on a method disables CORS handling for its path unless `REST_CORS_ENABLED` overrides it.
 
 | Attribute | Default | Purpose |
 |---|---|---|
