@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import com.guicedee.client.services.lifecycle.IGuiceConfigurator;
 import com.guicedee.client.services.lifecycle.IGuiceModule;
 import com.guicedee.client.services.lifecycle.IGuicePreStartup;

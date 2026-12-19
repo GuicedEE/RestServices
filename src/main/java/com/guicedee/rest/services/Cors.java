@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package com.guicedee.rest.services;
 
 import java.lang.annotation.ElementType;
