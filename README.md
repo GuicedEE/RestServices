@@ -326,7 +326,7 @@ package com.example.orders;
 import com.guicedee.rest.services.Cors;
 ```
 
-Package support starts in `2.8.0-SNAPSHOT`. Subpackages do not inherit the annotation. Each override supplies a complete policy, so omitted attributes use the annotation defaults.
+Package support starts in `2.8.0`. Subpackages do not inherit the annotation. Each override supplies a complete policy, so omitted attributes use the annotation defaults.
 
 In this example, the storefront can submit orders. Only the reporting site can read the summary across origins.
 
