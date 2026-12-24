@@ -303,7 +303,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
                     duration);
         });
 
-        vertx.runOnContext(v -> {
+        Runnable invocation = () -> {
             try (var ignored = GuicedTelemetry.makeCurrent(span)) {
                 try {
                     invokeInRequestScope(context, () -> {
@@ -341,7 +341,30 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
                     ResponseHandler.handleException(context, e, resourceInfo.providers());
                 }
             }
-        });
+        };
+        if (dispatchToWorker(method)) {
+            // Ordered = false so that concurrent requests do not queue behind a slow blocking resource method.
+            vertx.<Void>executeBlocking(() -> {
+                invocation.run();
+                return null;
+            }, false).onFailure(failure -> ResponseHandler.handleException(context, failure, resourceInfo.providers()));
+        } else {
+            vertx.runOnContext(v -> invocation.run());
+        }
+    }
+
+    /**
+     * Property (or environment variable {@code GUICEDEE_REST_BLOCKING}) that selects where blocking resource methods
+     * run. {@code worker} (or {@code true}) dispatches every method that does not return a {@code Future} or {@code Uni}
+     * to the Vert.x worker pool, so that a method may block, for example to call back into its own server. Any other
+     * value, and the default, keeps every method on the event loop.
+     */
+    public static final String BLOCKING_PROPERTY = "guicedee.rest.blocking";
+
+    static boolean dispatchToWorker(Method method) {
+        String mode = System.getProperty(BLOCKING_PROPERTY, System.getenv("GUICEDEE_REST_BLOCKING"));
+        return mode != null && (mode.equalsIgnoreCase("worker") || mode.equalsIgnoreCase("true"))
+                && EventLoopHandler.shouldRunOnWorkerThread(method);
     }
 
     static void invokeInRequestScope(RoutingContext context, ScopedAction action) throws Exception {

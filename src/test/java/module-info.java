@@ -19,6 +19,8 @@ module guiced.rest.services.test {
 
     provides IGuiceModule with
             RestTestBinding;
+    provides com.guicedee.vertx.web.spi.VertxRouterConfigurator with
+            com.guicedee.rest.test.TestHeaderAuthentication;
 
     exports com.guicedee.rest.test;
     exports com.guicedee.rest.test.verticle1;

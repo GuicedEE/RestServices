@@ -11,6 +11,7 @@ import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.SecurityContext;
 import jakarta.ws.rs.core.UriInfo;
 import lombok.extern.log4j.Log4j2;
 
@@ -117,6 +118,9 @@ public class ParameterExtractor {
         }
         if (type == UriInfo.class && parameter.isAnnotationPresent(Context.class)) {
             return RestUriInfo.forRequest(context);
+        }
+        if (type == SecurityContext.class && parameter.isAnnotationPresent(Context.class)) {
+            return RestSecurityContext.forRequest(context);
         }
 
         for (Annotation annotation : parameter.getAnnotations()) {

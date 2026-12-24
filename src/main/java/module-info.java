@@ -41,6 +41,8 @@ module com.guicedee.rest {
             GuicedRestPreStartup;
     provides IGuiceModule with
             RestModule;
+    provides com.google.inject.gee.InjectionPointProvider with
+            com.guicedee.rest.implementations.ContextInjectionPointProvider;
     provides IPackageRejectListScanner with
             PackageRejectListScanner;
     provides com.guicedee.vertx.web.spi.VertxRouterConfigurator with

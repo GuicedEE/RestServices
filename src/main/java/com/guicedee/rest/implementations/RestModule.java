@@ -3,6 +3,8 @@ package com.guicedee.rest.implementations;
 
 import com.google.inject.AbstractModule;
 import com.guicedee.client.services.lifecycle.IGuiceModule;
+import com.guicedee.rest.pathing.RestSecurityContext;
+import jakarta.ws.rs.core.SecurityContext;
 
 /**
  * Guice module for REST-specific bindings and interceptors.
@@ -18,5 +20,7 @@ public class RestModule extends AbstractModule implements IGuiceModule<RestModul
     @Override
     protected void configure() {
         // OperationRegistry establishes the call scope around each resource invocation.
+        // Resource and bean fields annotated with @Context SecurityContext resolve to the current request
+        bind(SecurityContext.class).toInstance(RestSecurityContext.proxy());
     }
 }

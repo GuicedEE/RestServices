@@ -212,6 +212,10 @@ public class ResponseHandler {
         }
         // Check if the content type is JSON (handles variations like application/json;charset=utf-8)
         if (isJsonContentType(contentType)) {
+            if (isJsonValue(result.getClass())) {
+                // Jakarta JSON Processing values already know their JSON text
+                return result.toString().getBytes(StandardCharsets.UTF_8);
+            }
             var jsonb = resolvers.resolve(result.getClass(), contentType);
             if (jsonb != null) {
                 return jsonb.toJson(result).getBytes(StandardCharsets.UTF_8);
@@ -223,6 +227,17 @@ public class ResponseHandler {
             // For other content types, try JSON encoding as a sensible default
             return encodeJson(result);
         }
+    }
+
+    /** Recognizes a Jakarta JSON Processing value without linking the optional {@code jakarta.json} API. */
+    private static boolean isJsonValue(Class<?> type) {
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            if (current.getName().equals("jakarta.json.JsonValue")) return true;
+            for (Class<?> implemented : current.getInterfaces()) {
+                if (isJsonValue(implemented)) return true;
+            }
+        }
+        return false;
     }
 
     /**

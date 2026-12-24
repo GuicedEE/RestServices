@@ -77,19 +77,7 @@ final class ResponseFilters {
     }
 
     private static SecurityContext security(RoutingContext context) {
-        return new SecurityContext() {
-            @Override
-            public Principal getUserPrincipal() {
-                var user = context.user();
-                if (user == null) return null;
-                String name = user.principal().getString("sub", user.principal().getString("username"));
-                return name == null ? null : () -> name;
-            }
-
-            @Override public boolean isUserInRole(String role) { return SecurityHandler.hasAnyRole(context.user(), Set.of(role)); }
-            @Override public boolean isSecure() { return context.request().isSSL(); }
-            @Override public String getAuthenticationScheme() { return null; }
-        };
+        return RestSecurityContext.forRequest(context);
     }
 
     private record Registration(Class<?> type, Object instance, int priority, Set<Class<? extends Annotation>> names) {

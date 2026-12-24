@@ -62,7 +62,14 @@ final class RestUriInfo {
 
     private RestUriInfo() {}
 
+    /** The routing context of the REST invocation running on this thread, or null outside one. */
+    static RoutingContext currentContext() {
+        var request = CURRENT.get();
+        return request == null ? null : request.context;
+    }
+
     static void inject(Object instance) throws IllegalAccessException {
+        RestSecurityContext.inject(instance);
         var fields = FIELDS.get(instance.getClass());
         if (fields.isEmpty()) return;
         synchronized (instance) {
