@@ -136,7 +136,8 @@ final class ParamBinder {
      */
     static Object bind(AnnotatedElement element, Class<?> rawType, Type genericType, Class<?> owner,
                        RoutingContext context) throws Exception {
-        var spec = spec(element, owner);
+        var resolved = resolved(element, owner);
+        var spec = resolved.spec();
         if (spec == null) return NOT_BOUND;
         if (spec.kind() == Kind.BEAN) return bean(rawType, context);
         if (spec.kind() == Kind.PATH && rawType == PathSegment.class) return pathSegment(spec, context);
@@ -144,10 +145,32 @@ final class ParamBinder {
                 || rawType == Collection.class;
         var registry = OperationRegistry.selectedProviders(context).registry();
         return convert(values(spec, context, collection), rawType, genericType, spec,
-                registry.hasConverters() ? registry : null, element.getAnnotations());
+                registry.hasConverters() ? registry : null, resolved.annotations());
     }
 
+    private record SpecKey(AnnotatedElement element, Class<?> owner) {}
+
+    /** A resolved annotation lookup: the spec, or none when the element carries no parameter annotation. */
+    private record Resolved(Spec spec, java.lang.annotation.Annotation[] annotations) {}
+
+    private static final java.util.Map<SpecKey, Resolved> SPECS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The parameter annotation of an element, read once per element instead of once per request. */
     private static Spec spec(AnnotatedElement element, Class<?> owner) {
+        return resolved(element, owner).spec();
+    }
+
+    private static Resolved resolved(AnnotatedElement element, Class<?> owner) {
+        var key = new SpecKey(element, owner);
+        var found = SPECS.get(key);
+        if (found == null) {
+            found = new Resolved(readSpec(element, owner), element.getAnnotations());
+            SPECS.put(key, found);
+        }
+        return found;
+    }
+
+    private static Spec readSpec(AnnotatedElement element, Class<?> owner) {
         boolean encoded = element.isAnnotationPresent(Encoded.class) || owner.isAnnotationPresent(Encoded.class);
         if (element instanceof java.lang.reflect.Parameter parameter) {
             var executable = parameter.getDeclaringExecutable();
@@ -346,21 +369,41 @@ final class ParamBinder {
         }
     }
 
-    private static Object bean(Class<?> type, RoutingContext context) throws Exception {
-        Constructor<?> chosen = null;
-        for (var constructor : type.getConstructors()) {
-            if (chosen == null || constructor.getParameterCount() > chosen.getParameterCount()) {
-                if (constructor.getParameterCount() == 0 || allAnnotated(constructor)) chosen = constructor;
+    /** The constructor a bean is created with and how each of its parameters is supplied, decided once per class. */
+    private record BeanPlan(Constructor<?> constructor, java.lang.reflect.Parameter[] parameters, boolean[] contexts) {}
+
+    private static final ClassValue<BeanPlan> BEANS = new ClassValue<>() {
+        @Override
+        protected BeanPlan computeValue(Class<?> type) {
+            RestDiagnostics.BEAN_PLANS.incrementAndGet();
+            Constructor<?> chosen = null;
+            for (var constructor : type.getConstructors()) {
+                if (chosen == null || constructor.getParameterCount() > chosen.getParameterCount()) {
+                    if (constructor.getParameterCount() == 0 || allAnnotated(constructor)) chosen = constructor;
+                }
             }
+            if (chosen == null) {
+                try {
+                    chosen = type.getDeclaredConstructor();
+                } catch (NoSuchMethodException failure) {
+                    throw new IllegalStateException(failure);
+                }
+                chosen.setAccessible(true);
+            }
+            var parameters = chosen.getParameters();
+            var contexts = new boolean[parameters.length];
+            for (int i = 0; i < parameters.length; i++) contexts[i] = isContext(parameters[i]);
+            return new BeanPlan(chosen, parameters, contexts);
         }
-        if (chosen == null) {
-            chosen = type.getDeclaredConstructor();
-            chosen.setAccessible(true);
-        }
-        var parameters = chosen.getParameters();
+    };
+
+    private static Object bean(Class<?> type, RoutingContext context) throws Exception {
+        var plan = BEANS.get(type);
+        var chosen = plan.constructor();
+        var parameters = plan.parameters();
         var arguments = new Object[parameters.length];
         for (int i = 0; i < parameters.length; i++) {
-            Object value = isContext(parameters[i]) ? contextValue(parameters[i].getType(), context)
+            Object value = plan.contexts()[i] ? contextValue(parameters[i].getType(), context)
                     : bind(parameters[i], parameters[i].getType(), parameters[i].getParameterizedType(), type, context);
             arguments[i] = value == NOT_BOUND || value == null && parameters[i].getType().isPrimitive()
                     ? ParameterExtractor.primitiveFallback(parameters[i].getType()) : value;

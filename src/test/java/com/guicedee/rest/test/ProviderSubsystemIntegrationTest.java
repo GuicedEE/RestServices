@@ -2,6 +2,7 @@
 package com.guicedee.rest.test;
 
 import com.guicedee.client.IGuiceContext;
+import com.guicedee.rest.pathing.RestDiagnostics;
 import io.vertx.core.Vertx;
 import jakarta.annotation.Priority;
 import jakarta.ws.rs.Consumes;
@@ -10,6 +11,7 @@ import jakarta.ws.rs.NameBinding;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.BeanParam;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerRequestFilter;
@@ -127,6 +129,49 @@ public class ProviderSubsystemIntegrationTest {
         assertEquals("bang", send("GET", "/api/probe/enc%21", null).body());
         assertEquals("space", send("GET", "/api/probe/sp%20ace", null).body());
         assertEquals(404, send("GET", "/api/probe/sp%2Face", null).statusCode());
+    }
+
+    @Test
+    void varyingTheContentTypeParametersDoesNotGrowTheProviderCache() throws Exception {
+        send("POST", "/api/probe/echo", "tag:warm", "Content-Type", "text/x-tag");
+        long before = RestDiagnostics.candidateLists();
+        for (int index = 0; index < 300; index++) {
+            var reply = send("POST", "/api/probe/echo", "tag:x", "Content-Type", "text/x-tag; charset=utf-8; random=" + index);
+            assertEquals(200, reply.statusCode());
+        }
+        assertEquals(before, RestDiagnostics.candidateLists(), "the candidate lists are cached by media type and subtype only");
+    }
+
+    @Test
+    void aSubResourceClassIsScannedOnceNotOnEveryRequest() throws Exception {
+        assertEquals("located", send("GET", "/api/probe/located/hello", null).body());
+        long scans = RestDiagnostics.resourceScans();
+        long matchers = RestDiagnostics.locatedMatchers();
+        for (int index = 0; index < 100; index++) {
+            assertEquals("located", send("GET", "/api/probe/located/hello", null).body());
+        }
+        assertEquals(scans, RestDiagnostics.resourceScans(), "no scan after the first request");
+        assertEquals(matchers, RestDiagnostics.locatedMatchers(), "the matcher is reused");
+    }
+
+    @Test
+    void theStringConversionOfATypeIsResolvedOnce() throws Exception {
+        assertEquals("level3", send("GET", "/api/probe/level?level=3", null).body());
+        long plans = RestDiagnostics.conversionPlans();
+        for (int index = 0; index < 100; index++) {
+            assertEquals("level" + index, send("GET", "/api/probe/level?level=" + index, null).body());
+        }
+        assertEquals(plans, RestDiagnostics.conversionPlans());
+    }
+
+    @Test
+    void theBeanParameterPlanIsResolvedOnce() throws Exception {
+        assertEquals("a:1", send("GET", "/api/probe/bean?name=a&page=1", null).body());
+        long plans = RestDiagnostics.beanPlans();
+        for (int index = 0; index < 100; index++) {
+            assertEquals("n:" + index, send("GET", "/api/probe/bean?name=n&page=" + index, null).body());
+        }
+        assertEquals(plans, RestDiagnostics.beanPlans());
     }
 
     @Test
@@ -268,6 +313,25 @@ public class ProviderSubsystemIntegrationTest {
             return "space";
         }
 
+        @Path("located")
+        public LocatedResource located() {
+            return new LocatedResource();
+        }
+
+        @GET
+        @Path("level")
+        @Produces(MediaType.TEXT_PLAIN)
+        public String level(@QueryParam("level") Level level) {
+            return "level" + level.value;
+        }
+
+        @GET
+        @Path("bean")
+        @Produces(MediaType.TEXT_PLAIN)
+        public String bean(@BeanParam Filters filters) {
+            return filters.name + ":" + filters.page;
+        }
+
         @GET
         @Path("empty")
         public Response empty() {
@@ -329,6 +393,33 @@ public class ProviderSubsystemIntegrationTest {
             } finally {
                 sink.close();
             }
+        }
+    }
+
+    public static class LocatedResource {
+        @GET
+        @Path("hello")
+        @Produces(MediaType.TEXT_PLAIN)
+        public String hello() {
+            return "located";
+        }
+    }
+
+    public static final class Level {
+        final int value;
+
+        public Level(String text) {
+            this.value = Integer.parseInt(text);
+        }
+    }
+
+    public static class Filters {
+        final String name;
+        final int page;
+
+        public Filters(@QueryParam("name") String name, @QueryParam("page") int page) {
+            this.name = name;
+            this.page = page;
         }
     }
 

@@ -41,6 +41,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
     /** Every value a path template variable matched, in order, for variables that occur more than once. */
     static final String PATH_VALUES = OperationRegistry.class.getName() + ".pathValues";
     private static final String PATH_PARAMETERS = OperationRegistry.class.getName() + ".pathParameters";
+    static final String LOCATED_INSTANCE = OperationRegistry.class.getName() + ".locatedInstance";
     private static final String LOCATOR_POSITIONS = OperationRegistry.class.getName() + ".locatorPositions";
     static final String NEGOTIATED_MEDIA_TYPE = OperationRegistry.class.getName() + ".mediaType";
     static final String APPLICATION_PATH = OperationRegistry.class.getName() + ".applicationPath";
@@ -109,8 +110,14 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
             context.response().setStatusCode(400).end();
             return;
         }
-        var mount = application.mounts().stream().filter(candidate -> candidate.contains(path)
-                && (decision == null || decision.providers() == candidate.providers())).findFirst();
+        RestApplications.Mount mounted = null;
+        for (var candidate : application.mounts()) {
+            if (candidate.contains(path) && (decision == null || decision.providers() == candidate.providers())) {
+                mounted = candidate;
+                break;
+            }
+        }
+        var mount = java.util.Optional.ofNullable(mounted);
         if (decision == null && mount.isEmpty()) {
             context.next();
             return;
@@ -318,10 +325,14 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
                         return;
                     }
                     var type = instance.getClass();
-                    var resource = new JakartaWsScanner.ResourceInfo(type, "/",
-                            JakartaWsScanner.scanForResourceMethods(type), route.resource().getApplicationClass(),
-                            instance, providers).located();
-                    var decision = new RouteMatcher(List.of(resource)).select(context, remaining);
+                    // the scan and the route templates belong to the resolved class, so they are built once for it;
+                    // the instance the locator returned for this request travels in the routing context
+                    context.put(LOCATED_INSTANCE, instance);
+                    var applicationClass = route.resource().getApplicationClass();
+                    var matcher = (RouteMatcher) providers.registry().located(type, applicationClass, () ->
+                            new RouteMatcher(List.of(new JakartaWsScanner.ResourceInfo(type, "/",
+                                    JakartaWsScanner.scanForResourceMethods(type), applicationClass, null, providers).located())));
+                    var decision = matcher.select(context, remaining);
                     if (decision == null) {
                         endRoutingDecision(context, 404, null, providers);
                     } else {

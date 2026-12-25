@@ -250,7 +250,7 @@ public class ResponseHandler {
         var generic = com.guicedee.rest.implementations.GuicedRuntimeDelegate.responseEntityType(response);
         if (generic == null) generic = entityType(method, entity);
         var annotations = response.hasEntity() && response.getEntity() != null && method != null
-                ? method.getAnnotations() : new java.lang.annotation.Annotation[0];
+                ? methodAnnotations(method) : NO_ANNOTATIONS;
         var supplied = com.guicedee.rest.implementations.GuicedRuntimeDelegate.responseEntityAnnotations(response);
         if (supplied.length > 0) annotations = supplied;
         var out = new java.io.ByteArrayOutputStream();
@@ -269,6 +269,15 @@ public class ResponseHandler {
         out.flush();
         var finalMedia = writing.mediaType();
         return new Written(out.toByteArray(), finalMedia == null ? contentType : finalMedia.toString(), headers);
+    }
+
+    private static final java.lang.annotation.Annotation[] NO_ANNOTATIONS = new java.lang.annotation.Annotation[0];
+    private static final java.util.Map<Method, java.lang.annotation.Annotation[]> METHOD_ANNOTATIONS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The annotations of a resource method, read once; {@code Method.getAnnotations()} copies them on every call. */
+    private static java.lang.annotation.Annotation[] methodAnnotations(Method method) {
+        return METHOD_ANNOTATIONS.computeIfAbsent(method, Method::getAnnotations);
     }
 
     /** The generic type of an entity: the declared return type when it describes the entity, else its class. */

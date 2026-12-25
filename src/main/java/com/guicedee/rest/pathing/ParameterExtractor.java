@@ -339,11 +339,8 @@ public class ParameterExtractor {
         // WebApplicationException is the application's own answer and wins at once. Any other failure falls through to the
         // next conversion, and the first of them is reported when none of the conversions succeeds.
         RuntimeException first = null;
-        boolean attempted = false;
-        for (String name : type.isEnum() ? new String[]{"fromString"} : new String[]{"valueOf", "fromString"}) {
-            Method factory = factory(type, name);
-            if (factory == null) continue;
-            attempted = true;
+        var plan = CONVERSIONS.get(type);
+        for (Method factory : plan.factories()) {
             try {
                 return invoke(() -> factory.invoke(null, value));
             } catch (WebApplicationException web) {
@@ -359,21 +356,43 @@ public class ParameterExtractor {
                 throw first != null ? first : failure;
             }
         }
-        try {
-            var constructor = type.getDeclaredConstructor(String.class);
-            if (java.lang.reflect.Modifier.isPublic(constructor.getModifiers())) {
-                return invoke(() -> constructor.newInstance(value));
+        if (plan.constructor() != null) {
+            try {
+                return invoke(() -> plan.constructor().newInstance(value));
+            } catch (WebApplicationException web) {
+                throw web;
+            } catch (RuntimeException failure) {
+                if (first == null) first = failure;
             }
-        } catch (NoSuchMethodException ignored) {
-            // This type offers none of the supported string conversions.
-        } catch (WebApplicationException web) {
-            throw web;
-        } catch (RuntimeException failure) {
-            if (first == null) first = failure;
         }
         if (first != null) throw first;
         return null;
     }
+
+    /** What a type offers for conversion from a string, found once per type instead of once per request. */
+    private record ConversionPlan(Method[] factories, java.lang.reflect.Constructor<?> constructor) {}
+
+    private static final ClassValue<ConversionPlan> CONVERSIONS = new ClassValue<>() {
+        @Override
+        protected ConversionPlan computeValue(Class<?> type) {
+            RestDiagnostics.CONVERSION_PLANS.incrementAndGet();
+            var factories = new ArrayList<Method>();
+            for (String name : type.isEnum() ? new String[]{"fromString"} : new String[]{"valueOf", "fromString"}) {
+                Method factory = factory(type, name);
+                if (factory != null) factories.add(factory);
+            }
+            java.lang.reflect.Constructor<?> constructor = null;
+            if (!type.isEnum()) {
+                try {
+                    var candidate = type.getDeclaredConstructor(String.class);
+                    if (java.lang.reflect.Modifier.isPublic(candidate.getModifiers())) constructor = candidate;
+                } catch (NoSuchMethodException ignored) {
+                    // This type offers none of the supported string conversions.
+                }
+            }
+            return new ConversionPlan(factories.toArray(Method[]::new), constructor);
+        }
+    };
 
     private static Enum<?> enumValue(String value, Class<?> type) {
         for (Object constant : type.getEnumConstants()) {

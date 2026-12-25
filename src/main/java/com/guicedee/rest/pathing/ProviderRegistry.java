@@ -77,6 +77,7 @@ final class ProviderRegistry implements Providers {
     private final Map<Key, Object> readerCache = new ConcurrentHashMap<>();
     private final Map<Key, Object> writerCache = new ConcurrentHashMap<>();
     private final Map<Key, Object> converterCache = new ConcurrentHashMap<>();
+    private final Map<List<Class<?>>, Object> locatedMatchers = new ConcurrentHashMap<>();
     private final Map<ChainKey, RouteChain> chains = new ConcurrentHashMap<>();
     private final RuntimeConfiguration configuration;
 
@@ -452,6 +453,17 @@ final class ProviderRegistry implements Providers {
 
     private record Key(Class<?> type, Type generic, MediaType media) {}
 
+    /** The route matcher of a class a sub-resource locator returned, built once per class and application. */
+    Object located(Class<?> type, Class<?> applicationClass, java.util.function.Supplier<Object> factory) {
+        var key = java.util.Arrays.asList(type, applicationClass == null ? Void.class : applicationClass);
+        var found = locatedMatchers.get(key);
+        return found != null ? found : locatedMatchers.computeIfAbsent(key, ignored -> {
+            RestDiagnostics.LOCATED_MATCHERS.incrementAndGet();
+            return factory.get();
+        });
+    }
+
+
     private static int score(Entry entry, MediaType wanted) {
         int best = Integer.MAX_VALUE;
         for (var candidate : entry.media) {
@@ -516,10 +528,14 @@ final class ProviderRegistry implements Providers {
 
     private Object lookup(Map<Key, Object> cache, List<Entry> entries, List<StandardProviders.Standard> standard,
                           Class<?> type, Type generic, Annotation[] annotations, MediaType media, boolean reader) {
-        var key = new Key(type, generic == null ? type : generic, media);
+        // the candidates depend on the media type and subtype only, so a client that varies the parameters of its
+        // Content-Type (charset, boundary, anything else) cannot grow the cache
+        var essence = media == null || media.getParameters().isEmpty() ? media : new MediaType(media.getType(), media.getSubtype());
+        var key = new Key(type, generic == null ? type : generic, essence);
         Object[] found = (Object[]) cache.get(key);
         if (found == null) {
-            found = candidates(entries, standard, type, media);
+            found = candidates(entries, standard, type, essence);
+            RestDiagnostics.CANDIDATE_LISTS.incrementAndGet();
             cache.put(key, found);
         }
         var wanted = media == null ? MediaType.WILDCARD_TYPE : media;
@@ -534,7 +550,7 @@ final class ProviderRegistry implements Providers {
     /** The concrete media type an application writer declares for the entity, if one accepts it. */
     MediaType producedType(Object entity, Type generic, List<MediaType> accepted) {
         var type = entity.getClass();
-        for (var entry : writers.stream().sorted(ORDER).toList()) {
+        for (var entry : writers) { // sorted once in the constructor
             if (distance(type, entry.handled) == Integer.MAX_VALUE) continue;
             for (var candidate : entry.media) {
                 if (candidate.isWildcardType() || candidate.isWildcardSubtype()) continue;

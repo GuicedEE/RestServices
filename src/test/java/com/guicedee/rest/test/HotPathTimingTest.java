@@ -4,7 +4,9 @@ package com.guicedee.rest.test;
 import com.guicedee.client.IGuiceContext;
 import io.smallrye.mutiny.Uni;
 import io.vertx.core.Vertx;
+import jakarta.ws.rs.BeanParam;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.NameBinding;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
@@ -90,6 +92,49 @@ public class HotPathTimingTest {
         Files.writeString(java.nio.file.Path.of("target", "hot-path-timing.txt"), report.toString());
     }
 
+    /**
+     * Many requests in flight at once, so the server is the bottleneck instead of one sequential client. The figure is
+     * requests per second; the routes differ only in the work the server does for them.
+     */
+    @Test
+    void measuresConcurrentThroughput() throws Exception {
+        var report = new StringBuilder();
+        var routes = new String[][]{{"plain", "/time/hot/plain"}, {"convert", "/time/hot/convert?level=7"},
+                {"bean", "/time/hot/bean?name=n&page=3"}, {"located", "/time/hot/located/hello"}};
+        int clients = 64, perClient = 400, rounds = 7;
+        for (var route : routes) {
+            assertEquals(200, get(route[1]).statusCode(), route[0]);
+            run(route[1], clients, perClient); // warm-up
+            run(route[1], clients, perClient);
+            double[] throughput = new double[rounds];
+            for (int round = 0; round < rounds; round++) {
+                long started = System.nanoTime();
+                run(route[1], clients, perClient);
+                throughput[round] = clients * (double) perClient / ((System.nanoTime() - started) / 1e9);
+            }
+            Arrays.sort(throughput);
+            report.append(String.format("%-8s median %.0f req/s  best %.0f  worst %.0f  (%d clients x %d requests x %d rounds)%n",
+                    route[0], throughput[rounds / 2], throughput[rounds - 1], throughput[0], clients, perClient, rounds));
+        }
+        System.out.println("CONCURRENT THROUGHPUT" + System.lineSeparator() + report);
+        Files.writeString(java.nio.file.Path.of("target", "hot-path-throughput.txt"), report.toString());
+    }
+
+    private void run(String path, int clients, int perClient) throws Exception {
+        try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var tasks = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+            for (int c = 0; c < clients; c++) {
+                tasks.add(pool.submit(() -> {
+                    for (int i = 0; i < perClient; i++) {
+                        if (get(path).statusCode() != 200) throw new IllegalStateException(path);
+                    }
+                    return null;
+                }));
+            }
+            for (var task : tasks) task.get(120, TimeUnit.SECONDS);
+        }
+    }
+
     private HttpResponse<String> get(String path) throws Exception {
         return client.send(HttpRequest.newBuilder(URI.create("http://localhost:8080" + path))
                 .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
@@ -126,11 +171,57 @@ public class HotPathTimingTest {
         }
 
         @GET
+        @Path("convert")
+        @Produces(MediaType.TEXT_PLAIN)
+        public String convert(@QueryParam("level") Level level) {
+            return "level" + level.value;
+        }
+
+        @GET
+        @Path("bean")
+        @Produces(MediaType.TEXT_PLAIN)
+        public String bean(@BeanParam Filters filters) {
+            return filters.name + ":" + filters.page;
+        }
+
+        @Path("located")
+        public Located located() {
+            return new Located();
+        }
+
+        @GET
         @Path("filtered")
         @Stamped
         @Produces(MediaType.APPLICATION_JSON)
         public Payload filtered() {
             return new Payload("filtered", 3);
+        }
+    }
+
+    public static class Located {
+        @GET
+        @Path("hello")
+        @Produces(MediaType.TEXT_PLAIN)
+        public String hello() {
+            return "located";
+        }
+    }
+
+    public static final class Level {
+        final int value;
+
+        public Level(String text) {
+            this.value = Integer.parseInt(text);
+        }
+    }
+
+    public static class Filters {
+        final String name;
+        final int page;
+
+        public Filters(@QueryParam("name") String name, @QueryParam("page") int page) {
+            this.name = name;
+            this.page = page;
         }
     }
 

@@ -119,6 +119,13 @@ public class JakartaWsScanner {
         }
     }
 
+    private static final java.util.concurrent.atomic.AtomicLong SCANS = new java.util.concurrent.atomic.AtomicLong();
+
+    /** The number of resource class scans performed so far; a diagnostic that shows scans are not repeated per request. */
+    public static long scansPerformed() {
+        return SCANS.get();
+    }
+
     /**
      * Scans a resource class for resource methods and subresource locators.
      *
@@ -126,6 +133,7 @@ public class JakartaWsScanner {
      * @return A list of resource methods
      */
     public static List<Method> scanForResourceMethods(Class<?> resourceClass) {
+        SCANS.incrementAndGet();
         List<Method> resourceMethods = new ArrayList<>();
 
         // Get all public methods
@@ -305,6 +313,7 @@ public class JakartaWsScanner {
          */
         Object getResourceInstance(io.vertx.ext.web.RoutingContext context) throws Exception {
             if (singleton != null) return singleton;
+            if (located) return context.get(OperationRegistry.LOCATED_INSTANCE);
             return ParamBinder.hasBoundConstructor(resourceClass)
                     ? ParamBinder.construct(resourceClass, context) : createResourceInstance(resourceClass);
         }
