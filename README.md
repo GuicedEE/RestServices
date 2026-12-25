@@ -440,6 +440,26 @@ module my.app {
 
 When an exception yields a generic 500 status, `ExceptionStatusMapper` walks the cause chain to find a more specific mapping — for example, a `NoResultException` wrapped inside a `CompletionException` still maps to 404.
 
+## 🧩 Providers, Filters and Interceptors
+
+Every provider is resolved once per application, when the routes are registered. The per-route filter, interceptor and `DynamicFeature` results are held in arrays on the route, so a request does no provider discovery, reflection or sorting. Entity providers are selected by an ordered candidate list that is cached by entity type, generic type and media type. Only the `isReadable` and `isWriteable` checks run per request, because providers are allowed to decide from the annotations and state they are given. A route with no application readers, writers or interceptors uses the same direct path as before.
+
+| Provider | Behavior |
+|---|---|
+| `MessageBodyReader` / `MessageBodyWriter` | Application providers are consulted first, ordered by `@Consumes` / `@Produces` and `@Priority`. The standard providers follow: `String`, `byte[]`, `InputStream`, `Reader`, `File`, `StreamingOutput`, form `MultivaluedMap`, primitives and numbers, `Source` and, with `jakarta.activation` on the path, `DataSource`. Anything else is rendered with Jackson 3, or JSON-B once a JSON-B implementation is registered |
+| `ReaderInterceptor` / `WriterInterceptor` | Run around entity reading and writing, in ascending `@Priority` order, and may replace the stream or the media type |
+| `ContainerRequestFilter` | Post-matching filters run before parameter extraction in ascending `@Priority` order. `@PreMatching` filters run first, on a worker thread, and may change the method or URI, after which the route is matched again. `abortWith` writes the response and skips the resource |
+| `ContainerResponseFilter` | Runs in descending `@Priority` order and also sees responses from exception mappers |
+| `@NameBinding` | Filters and interceptors bound by name apply to the application, class or method that carries the binding annotation |
+| `DynamicFeature` / `Feature` | Configured once per resource method when the route is registered, and can add filters and interceptors for that method only. Both are found in the application registrations, with `@Provider`, or through `META-INF/services` |
+| `ParamConverterProvider` | Converts query, path, header, cookie, matrix and form parameters, ahead of the `valueOf`, `fromString` and constructor fallbacks |
+| `ExceptionMapper`, `ContextResolver` | Selected by closest type and `@Priority` |
+| `Providers`, `Configuration`, `ResourceContext`, `Sse` | Injectable with `@Context` into fields, method parameters and public constructors |
+
+Server-Sent Events are supported. Declare `@Context SseEventSink` and `@Context Sse` on a method that produces `text/event-stream`. Events are written as chunked output, and `Sse.newBroadcaster()` fans an event out to many sinks. `SeBootstrap` is intentionally unsupported: Guiced REST is started by the Vert.x web server, not by a bootstrap provider. This is recorded as an applicability exclusion in the MicroProfile TCK matrix.
+
+Provider classes are created by Guice, or through a public constructor whose parameters are all `@Context` types. Multipart bodies (`multipart/form-data`) are consumed by the Guiced web server's body handler as form attributes and uploads, so they are not available as a raw entity. Jakarta REST defines no multipart parsing. Provider code does not change the dispatch rules above. Pre-matching filters run on a worker thread so a blocking filter never stalls the event loop.
+
 ## 🔌 SPI & Extension Points
 
 | SPI | Purpose |
@@ -477,6 +497,8 @@ public class OrderResource {
 }
 ```
 
+Guiced REST uses Guice only. There is no CDI container in this module, and CDI-specific behavior such as `beans.xml` discovery, `@RequestScoped` resources and CDI constructor injection belongs to the GuicedEE CDI module and the CDI bridge in the MicroProfile TCK lane, not here. Resources and providers behave the same with or without the CDI module on the path.
+
 ## 🗺️ Module Graph
 
 ```mermaid
@@ -509,6 +531,11 @@ The module:
 | `HttpMethodHandler` | `pathing` | Maps Jakarta HTTP annotations to Vert.x `HttpMethod` |
 | `ParameterExtractor` | `pathing` | Extracts and converts method parameters from the request |
 | `ResponseHandler` | `pathing` | Converts method results (sync, `Uni`, `Future`, `Response`) into HTTP responses |
+| `ProviderRegistry` | `pathing` | Per-application registry of entity providers, converters, filters, interceptors and features; implements `Providers` and precomputes the per-route chains |
+| `StandardProviders` | `pathing` | Built-in entity readers and writers consulted after the application providers |
+| `EntityInterceptors` | `pathing` | Reader and writer interceptor chains around the entity providers |
+| `RequestFilters` | `pathing` | Runs pre-matching and post-matching request filters and applies `abortWith` |
+| `ServerSentEvents` | `pathing` | `Sse`, `SseEventSink` and broadcaster implementation |
 | `EventLoopHandler` | `pathing` | Dispatches blocking vs. reactive methods to the correct thread |
 | `SecurityHandler` | `pathing` | Evaluates `@RolesAllowed`, `@PermitAll`, `@DenyAll` |
 | `ExceptionStatusMapper` | `pathing` | Maps exceptions to HTTP status codes |
