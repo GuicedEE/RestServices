@@ -11,7 +11,7 @@ import java.util.TreeMap;
 /** A mutable multivalued map whose header names compare without regard to case. */
 final class HeaderMultivaluedMap extends AbstractMultivaluedMap<String, Object> {
     HeaderMultivaluedMap() {
-        super(new TreeMap<>(String.CASE_INSENSITIVE_ORDER));
+        super(new TreeMap<>(java.util.Comparator.nullsFirst(String.CASE_INSENSITIVE_ORDER)));
     }
 
     HeaderMultivaluedMap(MultivaluedMap<String, Object> source) {

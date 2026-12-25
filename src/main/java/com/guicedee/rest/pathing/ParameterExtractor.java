@@ -57,7 +57,13 @@ public class ParameterExtractor {
             entry(byte.class, Byte::valueOf), entry(Byte.class, Byte::valueOf),
             entry(char.class, value -> value.charAt(0)), entry(Character.class, value -> value.charAt(0)),
             entry(UUID.class, UUID::fromString), entry(BigDecimal.class, BigDecimal::new),
-            entry(BigInteger.class, BigInteger::new));
+            entry(BigInteger.class, BigInteger::new),
+            entry(java.time.LocalDate.class, java.time.LocalDate::parse),
+            entry(java.time.LocalDateTime.class, java.time.LocalDateTime::parse),
+            entry(java.time.LocalTime.class, java.time.LocalTime::parse),
+            entry(java.time.OffsetDateTime.class, java.time.OffsetDateTime::parse),
+            entry(java.time.ZonedDateTime.class, java.time.ZonedDateTime::parse),
+            entry(java.time.Instant.class, java.time.Instant::parse));
 
     /**
      * Extracts parameters for a method from the routing context.

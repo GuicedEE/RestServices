@@ -80,6 +80,12 @@ public class ParameterBindingIntegrationTest {
     }
 
     @Test
+    void aResourceConstructorReceivesRequestParameters() throws Exception {
+        assertEquals("one:2024-02-29", send("/bind/c/42?q=one&d=2024-02-29").body());
+        assertEquals("two:2024-03-01", send("/bind/c/7?q=two&d=2024-03-01").body().replace("42", "7"));
+    }
+
+    @Test
     void concurrentRequestsKeepTheirOwnScope() throws Exception {
         var futures = new java.util.ArrayList<CompletableFuture<HttpResponse<String>>>();
         for (int i = 0; i < 40; i++) {
@@ -103,7 +109,7 @@ public class ParameterBindingIntegrationTest {
     public static class BindingApplication extends Application {
         @Override
         public Set<Class<?>> getClasses() {
-            return Set.of(BindingResource.class);
+            return Set.of(BindingResource.class, ConstructorResource.class);
         }
     }
 
@@ -188,6 +194,25 @@ public class ParameterBindingIntegrationTest {
         @Produces(MediaType.TEXT_PLAIN)
         public String matrix(@MatrixParam("size") int size) {
             return String.valueOf(size);
+        }
+    }
+
+    @Path("c/{id}")
+    public static class ConstructorResource {
+        private final String query;
+        private final java.time.LocalDate date;
+
+        public ConstructorResource(@QueryParam("q") String query, @QueryParam("d") java.time.LocalDate date,
+                                   @PathParam("id") int id) {
+            this.query = query;
+            this.date = date;
+        }
+
+        @GET
+        @PermitAll
+        @Produces(MediaType.TEXT_PLAIN)
+        public String get() {
+            return query + ":" + date;
         }
     }
 }

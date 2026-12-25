@@ -144,6 +144,8 @@ Application `ContainerResponseFilter` providers run before Guiced serializes the
 
 Inject `@Context UriInfo` into a resource field, a resource method parameter, or a response-filter field to read the active request URI. On JPMS, open packages with injected fields to `com.guicedee.rest` so Guiced can initialize them.
 
+The same injection (resource fields and method parameters) supplies `@Context SecurityContext`, `Request` (variant selection with `Vary`, and `evaluatePreconditions` for `If-Match`, `If-None-Match`, `If-Modified-Since` and `If-Unmodified-Since`), `HttpHeaders` (case-insensitive request headers, acceptable media types and languages, cookies), `ResourceInfo` and `Application`. These are thread-bound proxies, so they are safe in singleton resources.
+
 `UriInfo` reports matched URI paths relative to the application and the matched resource instances in reverse matching order. The URI list includes matrix parameters, and `getMatchedURIs(false)` preserves path encoding.
 
 Guiced supplies the Jakarta REST runtime delegate, including URI and link builders. REST resources run on Vert.x. Add `com.guicedee:rest-client` for outbound HTTP through Guiced’s injectable Vert.x client. An application using the Jakarta REST `ClientBuilder` API supplies its chosen provider.
@@ -171,6 +173,10 @@ literal `/buckets` route therefore wins over `/{resource}` regardless of reflect
 | `@MatrixParam` | Matrix parameter | `@MatrixParam("color") String color` |
 | `@BeanParam` | Composite bean | `@BeanParam SearchCriteria criteria` |
 | *(none)* | Request body | Deserialized via Jackson |
+
+Parameter annotations bind on method parameters, on resource fields and setters, on the parameters of a public resource constructor and inside `@BeanParam` beans. A resource with parameter fields, setters or a parameter constructor must not be a singleton, because it is bound for every request. `@Encoded` keeps the raw value, `PathSegment` receives a path parameter with its matrix parameters, and a path variable that occurs more than once binds to a `List`.
+
+A value that cannot be converted fails the request with `404` for path, query and matrix parameters and `400` for header, cookie and form parameters. A `WebApplicationException` raised by a `valueOf`, `fromString` or constructor conversion is returned as it is.
 
 `@DefaultValue` supplies a typed value when a bound parameter is absent. For example,
 `@QueryParam("limit") @DefaultValue("50") int limit` uses 50 when the query omits
@@ -250,7 +256,7 @@ All `@Verticle` are named, although their name goes into `workerPoolName`.
 
 ### Content type
 
-The `@Produces` annotation determines the response `Content-Type`. When absent, `application/json` is the default.
+The `@Produces` annotation, or the negotiated `Accept` type, determines the response `Content-Type`. When neither settles it, text, numbers and booleans are written as `text/plain`, `byte[]`, streams, `StreamingOutput` and files as `application/octet-stream`, and everything else as `application/json`.
 
 ### Response types
 
@@ -258,6 +264,7 @@ The `@Produces` annotation determines the response `Content-Type`. When absent, 
 |---|---|
 | `null` / `void` | 204 No Content |
 | `String` (text/plain) | Written as UTF-8 text |
+| `InputStream`, `StreamingOutput`, `File` | Written as bytes |
 | Any object (JSON) | Serialized via `Json.encodeToBuffer()` (Jackson) |
 | `byte[]` | Written directly as `application/octet-stream` |
 | `jakarta.ws.rs.core.Response` | Status, headers, and entity are applied directly |

@@ -84,6 +84,27 @@ final class ParamBinder {
 
     private ParamBinder() {}
 
+    private static final ClassValue<Boolean> BOUND_CONSTRUCTOR = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            for (var constructor : type.getConstructors()) {
+                if (constructor.getParameterCount() > 0 && allAnnotated(constructor)
+                        && java.util.Arrays.stream(constructor.getAnnotations()).noneMatch(a -> a.annotationType().getSimpleName().equals("Inject"))) return true;
+            }
+            return false;
+        }
+    };
+
+    /** True when the class is created through a public constructor whose parameters are all request parameters. */
+    static boolean hasBoundConstructor(Class<?> type) {
+        return BOUND_CONSTRUCTOR.get(type);
+    }
+
+    /** Creates a resource through its parameter-annotated constructor. */
+    static Object construct(Class<?> type, RoutingContext context) throws Exception {
+        return bean(type, context);
+    }
+
     /** True when the class has parameter fields or setters, so its instances cannot be shared between requests. */
     static boolean hasMemberParameters(Class<?> type) {
         return !FIELDS.get(type).isEmpty() || !SETTERS.get(type).isEmpty();

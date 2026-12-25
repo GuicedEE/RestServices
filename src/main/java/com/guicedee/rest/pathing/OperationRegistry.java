@@ -245,7 +245,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
                 invokeInRequestScope(context, () -> {
                     Object[] parameters = ParameterExtractor.extractParameters(
                             route.method(), context, route.resource().jsonbResolvers());
-                    Object locator = route.resource().getResourceInstance();
+                    Object locator = route.resource().getResourceInstance(context);
                     ResourceMatches.get(context).matchResource(locator);
                     RestUriInfo.inject(locator);
                     ParamBinder.inject(locator, context);
@@ -330,7 +330,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
                         Object[] parameters = ParameterExtractor.extractParameters(method, context, resourceInfo.jsonbResolvers());
 
                         // Get resource instance
-                        Object instance = resourceInfo.getResourceInstance();
+                        Object instance = resourceInfo.getResourceInstance(context);
                         ResourceMatches.get(context).matchResource(instance);
                         RestUriInfo.inject(instance);
                         ParamBinder.inject(instance, context);

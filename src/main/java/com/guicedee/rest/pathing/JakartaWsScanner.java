@@ -241,6 +241,16 @@ public class JakartaWsScanner {
             return singleton == null ? createResourceInstance(resourceClass) : singleton;
         }
 
+        /**
+         * The resource instance for one request: a registered singleton, an instance built through a constructor
+         * whose parameters are request parameters, or an instance created by the injector.
+         */
+        Object getResourceInstance(io.vertx.ext.web.RoutingContext context) throws Exception {
+            if (singleton != null) return singleton;
+            return ParamBinder.hasBoundConstructor(resourceClass)
+                    ? ParamBinder.construct(resourceClass, context) : createResourceInstance(resourceClass);
+        }
+
         JsonbResolvers jsonbResolvers() {
             return providers.jsonb();
         }
