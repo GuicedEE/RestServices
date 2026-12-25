@@ -234,8 +234,9 @@ public class ParameterDefaultsTest {
         });
 
         Method method = fixtureMethod("requestSources");
-        assertArrayEquals(new Object[] {42, Short.MAX_VALUE, 2147483648L, true, 7, null},
-                ParameterExtractor.extractParameters(method, context));
+        Object[] bound = ParameterExtractor.extractParameters(method, context);
+        assertArrayEquals(new Object[] {42, Short.MAX_VALUE, 2147483648L, true, 7}, Arrays.copyOf(bound, 5));
+        assertNotNull(bound[5], "a bean parameter is instantiated");
         List<ParameterInfo> metadata = ParameterExtractor.getParameterInfo(method);
         assertEquals(List.of(PATH, HEADER, COOKIE, FORM, MATRIX, BEAN),
                 metadata.stream().map(ParameterInfo::getType).toList());

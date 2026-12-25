@@ -16,6 +16,7 @@ import jakarta.ws.rs.core.UriInfo;
 import lombok.extern.log4j.Log4j2;
 
 import java.lang.annotation.Annotation;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.lang.reflect.ParameterizedType;
@@ -76,10 +77,6 @@ public class ParameterExtractor {
         for (int i = 0; i < parameters.length; i++) {
             Parameter parameter = parameters[i];
             Object value = extractParameter(parameter, context, resolvers);
-            DefaultValue defaultValue = parameter.getAnnotation(DefaultValue.class);
-            if (value == null && defaultValue != null) {
-                value = convertValue(defaultValue.value(), parameter.getType());
-            }
             if (value == null && parameter.getType().isPrimitive()) {
                 value = primitiveDefault(parameter.getType());
             }
@@ -87,6 +84,11 @@ public class ParameterExtractor {
         }
 
         return paramValues;
+    }
+
+    /** The value of a primitive type when nothing was supplied, or null for any other type. */
+    static Object primitiveFallback(Class<?> type) {
+        return type.isPrimitive() ? primitiveDefault(type) : null;
     }
 
     private static Object primitiveDefault(Class<?> type) {
@@ -127,37 +129,16 @@ public class ParameterExtractor {
             return RestContexts.forRequest(type, context);
         }
 
-        for (Annotation annotation : parameter.getAnnotations()) {
-            switch (annotation) {
-                case PathParam path -> { return convertValue(context.pathParam(path.value()), type); }
-                case QueryParam query -> { return extractQueryParameter(parameter, context, query.value()); }
-                case HeaderParam header -> { return convertValue(context.request().getHeader(header.value()), type); }
-                case CookieParam cookie -> {
-                    var value = context.request().getCookie(cookie.value());
-                    return value == null ? null : convertValue(value.getValue(), type);
-                }
-                case FormParam form -> { return convertValue(context.request().getFormAttribute(form.value()), type); }
-                case MatrixParam matrix -> { return convertValue(findMatrixValue(context.request().path(), matrix.value()), type); }
-                case BeanParam ignored -> { return null; }
-                default -> {
-                    // Annotations such as @DefaultValue do not identify the parameter source.
-                }
-            }
+        try {
+            Object bound = ParamBinder.bind(parameter, type, parameter.getParameterizedType(),
+                    parameter.getDeclaringExecutable().getDeclaringClass(), context);
+            if (bound != ParamBinder.NOT_BOUND) return bound;
+        } catch (RuntimeException failure) {
+            throw failure;
+        } catch (Exception failure) {
+            throw new IllegalStateException("Cannot bind parameter " + parameter, failure);
         }
         return extractBody(parameter, context, resolvers);
-    }
-
-    private static String findMatrixValue(String path, String name) {
-        for (String segment : path.split("/")) {
-            String[] matrixParams = segment.split(";");
-            for (int i = 1; i < matrixParams.length; i++) {
-                String[] keyValue = matrixParams[i].split("=");
-                if (keyValue.length == 2 && keyValue[0].equals(name)) {
-                    return keyValue[1];
-                }
-            }
-        }
-        return null;
     }
 
     private static Object extractBody(Parameter parameter, RoutingContext context, JsonbResolvers resolvers) {
@@ -197,58 +178,6 @@ public class ParameterExtractor {
         }
     }
 
-    private static Object extractQueryParameter(Parameter parameter, RoutingContext context, String name) {
-        Class<?> targetType = parameter.getType();
-        DefaultValue defaultValue = parameter.getAnnotation(DefaultValue.class);
-        String fallback = defaultValue == null ? null : defaultValue.value();
-        if (targetType != List.class && targetType != Set.class && targetType != SortedSet.class) {
-            String value = context.request().getParam(name);
-            return convertQueryValue(value == null ? fallback : value, targetType);
-        }
-
-        if (!(parameter.getParameterizedType() instanceof ParameterizedType collectionType)) {
-            throw new IllegalArgumentException("Query parameter collection requires an element type: " + parameter);
-        }
-        Type element = collectionType.getActualTypeArguments()[0];
-        if (element instanceof ParameterizedType parameterizedElement) {
-            element = parameterizedElement.getRawType();
-        }
-        if (!(element instanceof Class<?> elementType)) {
-            throw new IllegalArgumentException("Unsupported query parameter element type: " + element);
-        }
-
-        List<String> values = context.request().params().getAll(name);
-        if (values.isEmpty() && fallback != null) {
-            values = List.of(fallback);
-        }
-        var converted = new ArrayList<Object>(values.size());
-        for (String value : values) {
-            converted.add(convertQueryValue(value, elementType));
-        }
-        if (targetType == Set.class) {
-            return Collections.unmodifiableSet(new LinkedHashSet<>(converted));
-        }
-        if (targetType == SortedSet.class) {
-            return Collections.unmodifiableSortedSet(new TreeSet<>(converted));
-        }
-        return Collections.unmodifiableList(converted);
-    }
-
-    private static Object convertQueryValue(String value, Class<?> type) {
-        if (value == null) return null;
-        try {
-            Object converted = convertValue(value, type);
-            if (converted == null) {
-                throw new IllegalArgumentException("Cannot convert query parameter to " + type.getTypeName());
-            }
-            return converted;
-        } catch (WebApplicationException failure) {
-            throw failure;
-        } catch (IllegalArgumentException | IndexOutOfBoundsException failure) {
-            throw new NotFoundException(failure);
-        }
-    }
-
     /**
      * Converts a string value to the specified Java type.
      *
@@ -260,10 +189,62 @@ public class ParameterExtractor {
      * @return The converted value, or {@code null} when conversion is unsupported
      */
     private static Object convertValue(String value, Class<?> type) {
+        try {
+            return convertParameter(value, type);
+        } catch (RuntimeException failure) {
+            log.trace("Cannot convert {} to {}: {}", value, type.getName(), failure.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Converts a parameter string to a type with the specification rules: primitives and their wrappers, a static
+     * {@code valueOf(String)} or {@code fromString(String)} method (an enum prefers {@code fromString}) or a
+     * {@code String} constructor. Failures raised by the conversion propagate as runtime exceptions.
+     *
+     * @return the converted value, or {@code null} when the type offers no string conversion
+     */
+    static Object convertParameter(String value, Class<?> type) {
         if (value == null || type == String.class) return value;
         var converter = SIMPLE_CONVERTERS.get(type);
         if (converter != null) return converter.apply(value);
-        return type.isEnum() ? enumValue(value, type) : convertWithFactory(value, type);
+        // WebApplicationException is the application's own answer and wins at once. Any other failure falls through to the
+        // next conversion, and the first of them is reported when none of the conversions succeeds.
+        RuntimeException first = null;
+        boolean attempted = false;
+        for (String name : type.isEnum() ? new String[]{"fromString"} : new String[]{"valueOf", "fromString"}) {
+            Method factory = factory(type, name);
+            if (factory == null) continue;
+            attempted = true;
+            try {
+                return invoke(() -> factory.invoke(null, value));
+            } catch (WebApplicationException web) {
+                throw web;
+            } catch (RuntimeException failure) {
+                if (first == null) first = failure;
+            }
+        }
+        if (type.isEnum()) {
+            try {
+                return enumValue(value, type);
+            } catch (RuntimeException failure) {
+                throw first != null ? first : failure;
+            }
+        }
+        try {
+            var constructor = type.getDeclaredConstructor(String.class);
+            if (java.lang.reflect.Modifier.isPublic(constructor.getModifiers())) {
+                return invoke(() -> constructor.newInstance(value));
+            }
+        } catch (NoSuchMethodException ignored) {
+            // This type offers none of the supported string conversions.
+        } catch (WebApplicationException web) {
+            throw web;
+        } catch (RuntimeException failure) {
+            if (first == null) first = failure;
+        }
+        if (first != null) throw first;
+        return null;
     }
 
     private static Enum<?> enumValue(String value, Class<?> type) {
@@ -274,39 +255,30 @@ public class ParameterExtractor {
         throw new IllegalArgumentException("No enum constant " + type.getCanonicalName() + "." + value);
     }
 
-    private static Object convertWithFactory(String value, Class<?> type) {
-        // JAX-RS 3.2 fallback: try static valueOf(String), fromString(String), then String constructor
+    private static Method factory(Class<?> type, String name) {
         try {
-            java.lang.reflect.Method valueOf = type.getDeclaredMethod("valueOf", String.class);
-            if (java.lang.reflect.Modifier.isStatic(valueOf.getModifiers())
-                    && type.isAssignableFrom(valueOf.getReturnType())) {
-                return valueOf.invoke(null, value);
-            }
-        } catch (NoSuchMethodException ignored) {
-            // Try fromString next when valueOf is absent.
-        } catch (Exception e) {
-            log.trace("valueOf(String) failed for type {}: {}", type.getName(), e.getMessage());
+            Method method = type.getMethod(name, String.class);
+            return java.lang.reflect.Modifier.isStatic(method.getModifiers())
+                    && type.isAssignableFrom(method.getReturnType()) ? method : null;
+        } catch (NoSuchMethodException absent) {
+            return null;
         }
-        try {
-            java.lang.reflect.Method fromString = type.getDeclaredMethod("fromString", String.class);
-            if (java.lang.reflect.Modifier.isStatic(fromString.getModifiers())
-                    && type.isAssignableFrom(fromString.getReturnType())) {
-                return fromString.invoke(null, value);
-            }
-        } catch (NoSuchMethodException ignored) {
-            // Try a String constructor when fromString is absent.
-        } catch (Exception e) {
-            log.trace("fromString(String) failed for type {}: {}", type.getName(), e.getMessage());
-        }
-        try {
-            return type.getDeclaredConstructor(String.class).newInstance(value);
-        } catch (NoSuchMethodException ignored) {
-            // This type offers none of the supported string conversions.
-        } catch (Exception e) {
-            log.trace("String constructor failed for type {}: {}", type.getName(), e.getMessage());
-        }
+    }
 
-        return null;
+    private interface Conversion {
+        Object call() throws Exception;
+    }
+
+    private static Object invoke(Conversion conversion) {
+        try {
+            return conversion.call();
+        } catch (InvocationTargetException failure) {
+            Throwable cause = failure.getCause();
+            if (cause instanceof RuntimeException runtime) throw runtime;
+            throw new IllegalArgumentException(cause);
+        } catch (Exception failure) {
+            throw new IllegalArgumentException(failure);
+        }
     }
 
     /**

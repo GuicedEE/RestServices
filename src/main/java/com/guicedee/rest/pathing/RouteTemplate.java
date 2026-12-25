@@ -84,14 +84,16 @@ record RouteTemplate(Pattern pattern, List<String> parameters, int literals, int
         int matchedEnd = tail == null ? path.length() : path.length() - remaining.length();
         int rootEnd = rootParameters == 0 ? rootSuffixLength
                 : match.end("p" + (rootParameters - 1)) + rootSuffixLength;
-        if (parameters.isEmpty()) return new Match(Map.of(), remaining, rootEnd, matchedEnd);
+        if (parameters.isEmpty()) return new Match(Map.of(), Map.of(), remaining, rootEnd, matchedEnd);
         var values = new LinkedHashMap<String, String>();
+        var all = new LinkedHashMap<String, java.util.List<String>>();
         for (int index = 0; index < parameters.size(); index++) {
-            String value = match.group("p" + index);
-            values.put(parameters.get(index), URLDecoder.decode(value.replace("+", "%2B"), StandardCharsets.UTF_8));
+            String value = URLDecoder.decode(match.group("p" + index).replace("+", "%2B"), StandardCharsets.UTF_8);
+            values.put(parameters.get(index), value);
+            all.computeIfAbsent(parameters.get(index), name -> new java.util.ArrayList<>()).add(value);
         }
-        return new Match(values, remaining, rootEnd, matchedEnd);
+        return new Match(values, all, remaining, rootEnd, matchedEnd);
     }
 
-    record Match(Map<String, String> parameters, String remaining, int rootEnd, int matchedEnd) {}
+    record Match(Map<String, String> parameters, Map<String, java.util.List<String>> allValues, String remaining, int rootEnd, int matchedEnd) {}
 }

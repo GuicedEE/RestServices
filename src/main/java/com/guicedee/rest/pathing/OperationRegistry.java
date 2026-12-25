@@ -38,6 +38,8 @@ import org.apache.logging.log4j.Logger;
 public class OperationRegistry implements VertxRouterConfigurator<OperationRegistry> {
     private static final Logger logger = LogManager.getLogger(OperationRegistry.class);
     private static final String SELECTION = OperationRegistry.class.getName() + ".selection";
+    /** Every value a path template variable matched, in order, for variables that occur more than once. */
+    static final String PATH_VALUES = OperationRegistry.class.getName() + ".pathValues";
     private static final String PATH_PARAMETERS = OperationRegistry.class.getName() + ".pathParameters";
     private static final String LOCATOR_POSITIONS = OperationRegistry.class.getName() + ".locatorPositions";
     static final String NEGOTIATED_MEDIA_TYPE = OperationRegistry.class.getName() + ".mediaType";
@@ -151,6 +153,12 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
             context.put(PATH_PARAMETERS, parameters);
         }
         parameters.putAll(selected.match().path().parameters());
+        Map<String, List<String>> repeated = context.get(PATH_VALUES);
+        if (repeated == null) {
+            repeated = new LinkedHashMap<>();
+            context.put(PATH_VALUES, repeated);
+        }
+        repeated.putAll(selected.match().path().allValues());
         context.put(SELECTION, selected);
         if (selected.produced() != null) {
             var type = selected.produced().result();
@@ -240,6 +248,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
                     Object locator = route.resource().getResourceInstance();
                     ResourceMatches.get(context).matchResource(locator);
                     RestUriInfo.inject(locator);
+                    ParamBinder.inject(locator, context);
                     Object instance = route.method().invoke(locator, parameters);
                     if (instance instanceof Class<?> type) instance = IGuiceContext.get(type);
                     if (instance == null) {
@@ -324,6 +333,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
                         Object instance = resourceInfo.getResourceInstance();
                         ResourceMatches.get(context).matchResource(instance);
                         RestUriInfo.inject(instance);
+                        ParamBinder.inject(instance, context);
                         logger.trace(
                                 "Resource instance: {}",
                                 instance != null ? instance.getClass().getName() : "null");
@@ -378,8 +388,13 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
 
     static void invokeInRequestScope(RoutingContext context, ScopedAction action) throws Exception {
         CallScoper scoper = IGuiceContext.get(CallScoper.class);
-        boolean started = !scoper.isStartedScope();
-        if (started) scoper.enter();
+        // The scope is shared by every request on this Vert.x context and closes when the last participant leaves,
+        // so each invocation must register itself, whether or not another request already opened the scope.
+        // CallScoper.enter and exit are not atomic, so concurrent requests on one context are serialised around them.
+        Object guard = io.vertx.core.Vertx.currentContext() == null ? SCOPE_GUARD : io.vertx.core.Vertx.currentContext();
+        synchronized (guard) {
+            scoper.enter();
+        }
         try {
             var properties = IGuiceContext.get(CallScopeProperties.class);
             if (properties.getSource() == null || properties.getSource() == CallScopeSource.Unknown) {
@@ -390,9 +405,13 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
             properties.getProperties().put("HttpServerResponse", context.response());
             RestUriInfo.inScope(context, action);
         } finally {
-            if (started) scoper.exit();
+            synchronized (guard) {
+                scoper.exit();
+            }
         }
     }
+
+    private static final Object SCOPE_GUARD = new Object();
 
     @FunctionalInterface
     interface ScopedAction {
