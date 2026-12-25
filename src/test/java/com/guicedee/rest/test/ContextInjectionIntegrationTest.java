@@ -104,6 +104,11 @@ public class ContextInjectionIntegrationTest {
         assertEquals("http://localhost:8080/ctx/made", created.headers().firstValue("Location").orElseThrow());
     }
 
+    @Test
+    void aCompletionStageResultIsAwaitedWithoutBlocking() throws Exception {
+        assertEquals("later", send("/ctx/probe/stage").body());
+    }
+
     private HttpResponse<String> send(String path, String... headers) throws Exception {
         var request = HttpRequest.newBuilder(URI.create("http://localhost:8080" + path)).timeout(Duration.ofSeconds(5));
         for (int i = 0; i < headers.length; i += 2) request.header(headers[i], headers[i + 1]);
@@ -179,6 +184,14 @@ public class ContextInjectionIntegrationTest {
         @PermitAll
         public StreamingOutput stream() {
             return output -> output.write("streamed".getBytes(StandardCharsets.UTF_8));
+        }
+
+        @GET
+        @Path("stage")
+        @PermitAll
+        @Produces(MediaType.TEXT_PLAIN)
+        public java.util.concurrent.CompletionStage<String> stage() {
+            return java.util.concurrent.CompletableFuture.supplyAsync(() -> "later");
         }
 
         @GET

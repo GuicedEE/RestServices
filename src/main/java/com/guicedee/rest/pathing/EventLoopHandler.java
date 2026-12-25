@@ -67,7 +67,8 @@ public class EventLoopHandler {
         Class<?> returnType = method.getReturnType();
         String returnTypeName = returnType.getName();
 
-        return !returnTypeName.contains("Future") && !returnTypeName.contains("Uni");
+        return !returnTypeName.contains("Future") && !returnTypeName.contains("Uni")
+                && !returnTypeName.contains("CompletionStage");
     }
 
     /**

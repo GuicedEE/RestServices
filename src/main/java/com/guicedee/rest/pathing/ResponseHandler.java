@@ -55,6 +55,8 @@ public class ResponseHandler {
             processFuture(context, future, method, providers);
         } else if (result instanceof Uni<?> uni) {
             processUni(context, uni, method, providers);
+        } else if (result instanceof java.util.concurrent.CompletionStage<?> stage) {
+            processFuture(context, Future.fromCompletionStage(stage), method, providers);
         } else {
             writeResult(context, result, method, providers, filtered);
         }
