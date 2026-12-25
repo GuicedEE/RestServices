@@ -222,6 +222,19 @@ public List<Item> listItemsBlocking() {
 }
 ```
 
+This is the default and needs no configuration. A blocking method runs on a Vert.x worker thread (`ordered=false`, so a slow request does not queue the next one), which means it may block, for example to call back into its own server. The request scope (`CallScoper` and `CallScopeProperties`), `RoutingContext` and `HttpServerRequest` injection, the telemetry span, `@Context SecurityContext` and exception mappers all apply on the worker thread exactly as they do on the event loop.
+
+### Dispatch override
+
+The system property `guicedee.rest.blocking` (or the environment variable `GUICEDEE_REST_BLOCKING`) is an explicit override and is not needed normally:
+
+| Value | Behavior |
+|---|---|
+| not set, `worker` or `true` | Dispatch by return type: `Uni`/`Future` methods on the event loop, all other methods on a worker thread |
+| `event-loop` | Run every method on the event loop, including blocking ones |
+
+Any other value is ignored and the default applies. The system property takes precedence over the environment variable.
+
 ### `@Verticle` worker pools
 
 If the resource class belongs to a package annotated with `@Verticle` that defines a named worker pool, blocking work is dispatched to that pool instead of the default:

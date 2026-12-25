@@ -4,6 +4,7 @@ import com.guicedee.rest.test.RestTestBinding;
 
 module guiced.rest.services.test {
     requires com.guicedee.rest;
+    requires com.guicedee.telemetry;
     requires com.fasterxml.jackson.annotation;
     requires java.net.http;
     requires org.junit.jupiter.api;

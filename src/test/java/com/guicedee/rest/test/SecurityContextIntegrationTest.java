@@ -35,7 +35,6 @@ public class SecurityContextIntegrationTest {
     void start() throws Exception {
         System.setProperty("REST_APPLICATION_CLASS", SecurityApplication.class.getName());
         System.setProperty("REST_APPLICATION_PATH", "/security-context");
-        System.setProperty("guicedee.rest.blocking", "worker");
         IGuiceContext.registerModule(SecurityApplication.class);
         IGuiceContext.instance().inject();
         TestServerReady.waitForServer();
@@ -48,7 +47,6 @@ public class SecurityContextIntegrationTest {
         IGuiceContext.get(Vertx.class).close().toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);
         System.clearProperty("REST_APPLICATION_CLASS");
         System.clearProperty("REST_APPLICATION_PATH");
-        System.clearProperty("guicedee.rest.blocking");
     }
 
     @Test

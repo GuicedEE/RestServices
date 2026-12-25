@@ -264,15 +264,14 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
     /**
      * Executes the resource method and renders a response.
      *
-     * <p>Execution is dispatched via {@code vertx.runOnContext()} to ensure the
-     * method runs on the Vert.x event-loop thread. This keeps context-local state
-     * (e.g. Hibernate Reactive sessions, Mutiny subscriptions) properly associated
-     * with the current request.</p>
-     *
-     * <p>When the resource class belongs to a package annotated with
-     * {@code @Verticle}, blocking methods are dispatched to that verticle's
-     * named worker pool. Reactive methods (returning {@code Uni} or {@code Future})
-     * run on the event loop.</p>
+     * <p>Execution is dispatched by return type. Reactive methods (returning {@code Uni}
+     * or {@code Future}) run on the Vert.x event-loop thread through
+     * {@code vertx.runOnContext()}, which keeps context-local state (e.g. Hibernate
+     * Reactive sessions, Mutiny subscriptions) associated with the current request.
+     * Every other method runs on the Vert.x worker pool through
+     * {@code vertx.executeBlocking()}, so that it may block. The request scope,
+     * routing context, telemetry span and security context are entered on whichever
+     * thread runs the method. {@link #BLOCKING_PROPERTY} may force the event loop.</p>
      *
      * @param context      The routing context
      * @param resourceInfo The resource metadata
@@ -343,7 +342,8 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
             }
         };
         if (dispatchToWorker(method)) {
-            // Ordered = false so that concurrent requests do not queue behind a slow blocking resource method.
+            // Blocking resource method: worker pool. Ordered = false so that concurrent requests do not queue behind a
+            // slow blocking resource method.
             vertx.<Void>executeBlocking(() -> {
                 invocation.run();
                 return null;
@@ -354,17 +354,21 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
     }
 
     /**
-     * Property (or environment variable {@code GUICEDEE_REST_BLOCKING}) that selects where blocking resource methods
-     * run. {@code worker} (or {@code true}) dispatches every method that does not return a {@code Future} or {@code Uni}
-     * to the Vert.x worker pool, so that a method may block, for example to call back into its own server. Any other
-     * value, and the default, keeps every method on the event loop.
+     * Optional override (property, or environment variable {@code GUICEDEE_REST_BLOCKING}) for where resource methods
+     * run. By default a method is dispatched by its return type: {@code Uni} and {@code Future} methods run on the
+     * event loop and every other method runs on the Vert.x worker pool through {@code vertx.executeBlocking()}.
+     * {@code event-loop} forces every method onto the event loop. {@code worker} and {@code true} select the default
+     * return-type dispatch. Any other value is ignored and the default applies.
      */
     public static final String BLOCKING_PROPERTY = "guicedee.rest.blocking";
 
+    /** Value of {@link #BLOCKING_PROPERTY} that runs every resource method on the event loop. */
+    public static final String EVENT_LOOP = "event-loop";
+
     static boolean dispatchToWorker(Method method) {
         String mode = System.getProperty(BLOCKING_PROPERTY, System.getenv("GUICEDEE_REST_BLOCKING"));
-        return mode != null && (mode.equalsIgnoreCase("worker") || mode.equalsIgnoreCase("true"))
-                && EventLoopHandler.shouldRunOnWorkerThread(method);
+        if (mode != null && mode.strip().equalsIgnoreCase(EVENT_LOOP)) return false;
+        return EventLoopHandler.shouldRunOnWorkerThread(method);
     }
 
     static void invokeInRequestScope(RoutingContext context, ScopedAction action) throws Exception {
