@@ -22,14 +22,14 @@ final class GuicedLinkBuilder implements Link.Builder {
 
     @Override
     public Link.Builder link(Link link) {
-        uri(link.getUri());
+        uri(required(link, "link").getUri());
         params.putAll(link.getParams());
         return this;
     }
 
     @Override
     public Link.Builder link(String value) {
-        var link = LINK.matcher(Objects.requireNonNull(value));
+        var link = LINK.matcher(required(value, "link"));
         if (!link.matches()) throw new IllegalArgumentException("Invalid Link " + value);
         var parameters = PARAMETER.matcher(link.group(2));
         int end = 0;
@@ -43,24 +43,24 @@ final class GuicedLinkBuilder implements Link.Builder {
         return this;
     }
 
-    @Override public Link.Builder uri(URI uri) { return uriBuilder(UriBuilder.fromUri(uri)); }
-    @Override public Link.Builder uri(String uri) { return uriBuilder(UriBuilder.fromUri(uri)); }
-    @Override public Link.Builder baseUri(URI uri) { base = Objects.requireNonNull(uri); return this; }
-    @Override public Link.Builder baseUri(String uri) { return baseUri(URI.create(uri)); }
-    @Override public Link.Builder uriBuilder(UriBuilder builder) { target = Objects.requireNonNull(builder).clone(); return this; }
+    @Override public Link.Builder uri(URI uri) { return uriBuilder(UriBuilder.fromUri(required(uri, "uri"))); }
+    @Override public Link.Builder uri(String uri) { return uriBuilder(UriBuilder.fromUri(required(uri, "uri"))); }
+    @Override public Link.Builder baseUri(URI uri) { base = uri; return this; }
+    @Override public Link.Builder baseUri(String uri) { return baseUri(uri == null ? null : URI.create(uri)); }
+    @Override public Link.Builder uriBuilder(UriBuilder builder) { target = required(builder, "uri builder").clone(); return this; }
     @Override public Link.Builder title(String title) { return param(Link.TITLE, title); }
     @Override public Link.Builder type(String type) { return param(Link.TYPE, type); }
 
     @Override
     public Link.Builder rel(String relation) {
-        Objects.requireNonNull(relation);
+        required(relation, "relation");
         params.merge(Link.REL, relation, (current, next) -> current + " " + next);
         return this;
     }
 
     @Override
     public Link.Builder param(String name, String value) {
-        params.put(Objects.requireNonNull(name), Objects.requireNonNull(value));
+        params.put(required(name, "parameter name"), required(value, "parameter value"));
         return this;
     }
 
@@ -73,6 +73,11 @@ final class GuicedLinkBuilder implements Link.Builder {
     @Override
     public Link buildRelativized(URI uri, Object... values) {
         return new GuicedLink(uri.relativize(build(values).getUri()), Map.copyOf(params));
+    }
+
+    private static <T> T required(T value, String name) {
+        if (value == null) throw new IllegalArgumentException("A " + name + " is required");
+        return value;
     }
 
     private static final class GuicedLink extends Link {

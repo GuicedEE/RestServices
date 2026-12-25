@@ -70,6 +70,7 @@ final class RestUriInfo {
 
     static void inject(Object instance) throws IllegalAccessException {
         RestSecurityContext.inject(instance);
+        RestContexts.inject(instance);
         var fields = FIELDS.get(instance.getClass());
         if (fields.isEmpty()) return;
         synchronized (instance) {

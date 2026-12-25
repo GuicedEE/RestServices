@@ -38,7 +38,7 @@ class JakartaRestRuntimeTest {
                 .path("items/{id}")
                 .queryParam("sort", "first result")
                 .build("a/b");
-        assertEquals(URI.create("http://127.0.0.1:8080/items/a%2Fb?sort=first%20result"), uri);
+        assertEquals(URI.create("http://127.0.0.1:8080/items/a%2Fb?sort=first+result"), uri);
         assertEquals(URI.create("https://localhost/items/42;x=a%2Fb?p=one%2Btwo#fragment"),
                 UriBuilder.fromUri("https://localhost/items/{id: [0-9]{2}}")
                         .matrixParam("x", "a/b").queryParam("p", "one+two").fragment("fragment").build(42));

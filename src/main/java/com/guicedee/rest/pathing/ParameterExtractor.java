@@ -123,6 +123,10 @@ public class ParameterExtractor {
             return RestSecurityContext.forRequest(context);
         }
 
+        if (parameter.isAnnotationPresent(Context.class) && RestContexts.supports(type)) {
+            return RestContexts.forRequest(type, context);
+        }
+
         for (Annotation annotation : parameter.getAnnotations()) {
             switch (annotation) {
                 case PathParam path -> { return convertValue(context.pathParam(path.value()), type); }

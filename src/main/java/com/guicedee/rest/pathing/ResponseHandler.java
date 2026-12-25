@@ -21,6 +21,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.guicedee.modules.services.jsonrepresentation.ObjectBinderKeys.DefaultObjectMapper;
@@ -112,6 +113,7 @@ public class ResponseHandler {
                 writeResponse(context, response, contentType, providers, method);
             } else {
                 byte[] body = convertToResponseBody(result, contentType, providers.jsonb());
+                applyVary(context);
                 context.response().setStatusCode(200).putHeader(HttpHeaders.CONTENT_TYPE, contentType).end(Buffer.buffer(body));
             }
         } catch (Exception failure) {
@@ -121,7 +123,29 @@ public class ResponseHandler {
 
     private static String responseContentType(RoutingContext context, Object result, Method method) {
         String type = getContentType(context, method);
+        if (result instanceof Response) return type;
+        if (type == null) return defaultContentType(result);
         return result instanceof byte[] && isJsonContentType(type) ? MediaType.APPLICATION_OCTET_STREAM : type;
+    }
+
+    /**
+     * The media type of an entity when neither the resource method nor the request settled on one. The standard
+     * entity providers write text, numbers and booleans as {@code text/plain} and binary entities as
+     * {@code application/octet-stream}; everything else is rendered as JSON.
+     */
+    static String defaultContentType(Object entity) {
+        return switch (entity) {
+            case null -> MediaType.APPLICATION_JSON;
+            case CharSequence ignored -> MediaType.TEXT_PLAIN;
+            case Number ignored -> MediaType.TEXT_PLAIN;
+            case Boolean ignored -> MediaType.TEXT_PLAIN;
+            case Character ignored -> MediaType.TEXT_PLAIN;
+            case byte[] ignored -> MediaType.APPLICATION_OCTET_STREAM;
+            case java.io.InputStream ignored -> MediaType.APPLICATION_OCTET_STREAM;
+            case jakarta.ws.rs.core.StreamingOutput ignored -> MediaType.APPLICATION_OCTET_STREAM;
+            case java.io.File ignored -> MediaType.APPLICATION_OCTET_STREAM;
+            default -> MediaType.APPLICATION_JSON;
+        };
     }
 
     private static void writeResponse(RoutingContext context, Response response, String fallbackType,
@@ -135,15 +159,16 @@ public class ResponseHandler {
             contentType = media == null ? null : media.toString();
         }
         Object entity = response.getEntity();
-        byte[] body = entity == null ? null : convertToResponseBody(entity,
-                contentType == null ? MediaType.APPLICATION_JSON : contentType, providers.jsonb());
+        if (entity != null && (contentType == null || contentType.isEmpty())) contentType = defaultContentType(entity);
+        byte[] body = entity == null ? null : convertToResponseBody(entity, contentType, providers.jsonb());
         if (filtered != null) body = filtered.finish(body);
         var target = context.response().setStatusCode(response.getStatus());
         MultivaluedMap<String, Object> headers = response.getHeaders();
         if (headers != null) {
             headers.forEach((name, values) -> {
                 if (values != null) {
-                    var strings = values.stream().map(FilterHeaders::format).toList();
+                    var strings = values.stream().map(value -> FilterHeaders.format(
+                            name.equalsIgnoreCase("Location") ? absoluteLocation(context, value) : value)).toList();
                     if (filtered != null) {
                         target.headers().set(name, strings);
                     } else {
@@ -154,11 +179,33 @@ public class ResponseHandler {
             });
         }
         if (contentType != null && !contentType.isEmpty()) target.putHeader(HttpHeaders.CONTENT_TYPE, contentType);
+        applyVary(context);
         if (body == null) {
             target.end();
         } else {
             target.end(Buffer.buffer(body));
         }
+    }
+
+    /** Adds the Vary tokens that {@code Request.selectVariant} recorded, keeping any the resource already set. */
+    private static void applyVary(RoutingContext context) {
+        Set<String> vary = context.get(RestContexts.VARY);
+        if (vary == null || vary.isEmpty()) return;
+        var tokens = new java.util.LinkedHashSet<String>();
+        var headers = context.response().headers();
+        for (var existing : headers.getAll(HttpHeaders.VARY)) {
+            for (var token : existing.split(",")) if (!token.isBlank()) tokens.add(token.trim());
+        }
+        tokens.addAll(vary);
+        headers.set(HttpHeaders.VARY, String.join(", ", tokens));
+    }
+
+    /** A relative {@code Location} resolves against the base URI of the application, as for UriInfo. */
+    private static Object absoluteLocation(RoutingContext context, Object value) {
+        if (value instanceof java.net.URI uri && !uri.isAbsolute()) {
+            return RestUriInfo.forRequest(context).getBaseUri().resolve(uri);
+        }
+        return value;
     }
 
     /**
@@ -187,7 +234,7 @@ public class ResponseHandler {
             }
         }
 
-        return MediaType.APPLICATION_JSON;
+        return null;
     }
 
     /**
@@ -209,6 +256,29 @@ public class ResponseHandler {
         // Raw byte arrays are written as-is regardless of content type
         if (result instanceof byte[] bytes) {
             return bytes;
+        }
+        if (result instanceof java.io.InputStream stream) {
+            try (stream) {
+                return stream.readAllBytes();
+            } catch (java.io.IOException failure) {
+                throw new java.io.UncheckedIOException(failure);
+            }
+        }
+        if (result instanceof jakarta.ws.rs.core.StreamingOutput streaming) {
+            var buffer = new java.io.ByteArrayOutputStream();
+            try {
+                streaming.write(buffer);
+            } catch (java.io.IOException failure) {
+                throw new java.io.UncheckedIOException(failure);
+            }
+            return buffer.toByteArray();
+        }
+        if (result instanceof java.io.File file) {
+            try {
+                return java.nio.file.Files.readAllBytes(file.toPath());
+            } catch (java.io.IOException failure) {
+                throw new java.io.UncheckedIOException(failure);
+            }
         }
         // Check if the content type is JSON (handles variations like application/json;charset=utf-8)
         if (isJsonContentType(contentType)) {
