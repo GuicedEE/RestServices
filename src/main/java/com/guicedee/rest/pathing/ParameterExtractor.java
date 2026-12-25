@@ -11,6 +11,7 @@ import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.MultivaluedMap;
 import jakarta.ws.rs.core.SecurityContext;
 import jakarta.ws.rs.core.UriInfo;
 import lombok.extern.log4j.Log4j2;
@@ -124,6 +125,12 @@ public class ParameterExtractor {
         if (type == RoutingContext.class) {
             return context;
         }
+        if (type == jakarta.ws.rs.sse.SseEventSink.class && parameter.isAnnotationPresent(Context.class)) {
+            return ServerSentEvents.sink(context);
+        }
+        if (type == jakarta.ws.rs.sse.Sse.class && parameter.isAnnotationPresent(Context.class)) {
+            return ServerSentEvents.FACTORY;
+        }
         if (type == UriInfo.class && parameter.isAnnotationPresent(Context.class)) {
             return RestUriInfo.forRequest(context);
         }
@@ -148,31 +155,146 @@ public class ParameterExtractor {
     }
 
     private static Object extractBody(Parameter parameter, RoutingContext context, JsonbResolvers resolvers) {
+        var providers = OperationRegistry.selectedProviders(context);
+        var registry = providers.registry();
+        var chain = OperationRegistry.selectedChain(context, registry);
+        var replaced = ResponseFilterRequest.replacedEntity(context);
+        if (replaced == null && !registry.hasUserReaders() && chain.readerInterceptors().length == 0) {
+            return extractPlainBody(parameter, context, resolvers, registry);
+        }
+        return readThroughProviders(parameter, context, resolvers, registry, chain, replaced);
+    }
+
+    /**
+     * The entity of the request. Vert.x folds a URL-encoded form into the form attributes and keeps no body, so the
+     * entity is put back together from the attributes when there is no body to read.
+     */
+    private static io.vertx.core.buffer.Buffer requestEntity(RoutingContext context) {
         RequestBody body = context.body();
         var buffer = body == null ? null : body.buffer();
+        if (buffer != null && buffer.length() > 0) return buffer;
+        String contentType = context.request().getHeader(HttpHeaders.CONTENT_TYPE);
+        if (contentType == null || !contentType.toLowerCase(java.util.Locale.ROOT).startsWith(MediaType.APPLICATION_FORM_URLENCODED)) {
+            return buffer;
+        }
+        var attributes = context.request().formAttributes();
+        if (attributes == null || attributes.isEmpty()) return buffer;
+        var pairs = new ArrayList<String>();
+        attributes.forEach(entry -> pairs.add(java.net.URLEncoder.encode(entry.getKey(), java.nio.charset.StandardCharsets.UTF_8)
+                + "=" + java.net.URLEncoder.encode(entry.getValue(), java.nio.charset.StandardCharsets.UTF_8)));
+        return io.vertx.core.buffer.Buffer.buffer(String.join("&", pairs));
+    }
+
+    /** True for the types the standard entity providers read; every other type is read as JSON. */
+    private static boolean readsStandard(Class<?> type) {
+        return type == java.io.InputStream.class || javax.xml.transform.Source.class.isAssignableFrom(type)
+                || type.getName().equals("jakarta.activation.DataSource") || type == java.io.Reader.class || type == java.io.File.class
+                || type == MultivaluedMap.class || type == Boolean.class || type == boolean.class
+                || type == Character.class || type == char.class || (type.isPrimitive() && type != void.class)
+                || Number.class.isAssignableFrom(type);
+    }
+
+    private static Object extractPlainBody(Parameter parameter, RoutingContext context, JsonbResolvers resolvers,
+                                           ProviderRegistry registry) {
+        RequestBody body = context.body();
+        var buffer = requestEntity(context);
         if (buffer == null || buffer.length() == 0) return null;
 
         Class<?> targetType = parameter.getType();
         if (targetType == byte[].class) return buffer.getBytes();
+        Type genericType = parameter.getParameterizedType();
 
-        String bodyString = body.asString();
+        if (readsStandard(targetType) && (targetType == java.io.InputStream.class || targetType == java.io.Reader.class
+                || targetType == java.io.File.class || targetType == MultivaluedMap.class
+                || javax.xml.transform.Source.class.isAssignableFrom(targetType)
+                || targetType.getName().equals("jakarta.activation.DataSource")
+                || !isJsonContentType(context.request().getHeader(HttpHeaders.CONTENT_TYPE)))) {
+            var media = mediaType(context);
+            var reader = registry.reader(targetType, genericType, parameter.getAnnotations(), media);
+            if (reader != null) {
+                try {
+                    return reader.readFrom((Class) targetType, genericType, parameter.getAnnotations(), media,
+                            requestHeaders(context), new java.io.ByteArrayInputStream(buffer.getBytes()));
+                } catch (java.io.IOException failure) {
+                    throw sneaky(failure);
+                }
+            }
+        }
+
+        String bodyString = body != null && body.buffer() == buffer ? body.asString() : buffer.toString();
         if (bodyString == null || bodyString.isEmpty()) bodyString = buffer.toString();
         if (bodyString.isEmpty()) return null;
 
-        Type genericType = parameter.getParameterizedType();
         log.trace("Deserializing request body to type: {} (generic: {}) from body: {}",
                 targetType.getName(), genericType.getTypeName(), bodyString);
-        if (targetType == String.class) {
-            if (MediaType.APPLICATION_JSON.equalsIgnoreCase(context.parsedHeaders().contentType().value())) {
-                JsonObject json = body.asJsonObject();
-                return json.mapTo(targetType);
-            }
-            return bodyString;
+        if (targetType == String.class) return bodyString;
+        return decodeEntity(bodyString, targetType, genericType, context.request().getHeader(HttpHeaders.CONTENT_TYPE), resolvers);
+    }
+
+    private static boolean isJsonContentType(String contentType) {
+        if (contentType == null) return false;
+        String lower = contentType.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("json");
+    }
+
+    private static MediaType mediaType(RoutingContext context) {
+        String contentType = context.request().getHeader(HttpHeaders.CONTENT_TYPE);
+        if (contentType == null || contentType.isBlank()) return MediaType.APPLICATION_OCTET_STREAM_TYPE;
+        return MediaType.valueOf(contentType);
+    }
+
+    private static MultivaluedMap<String, String> requestHeaders(RoutingContext context) {
+        var headers = new FilterHeaders<String>();
+        context.request().headers().forEach(entry -> headers.add(entry.getKey(), entry.getValue()));
+        return headers;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <E extends Throwable> RuntimeException sneaky(Throwable failure) throws E {
+        throw (E) failure;
+    }
+
+    /** Reads the request entity through the application's entity providers and reader interceptors. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static Object readThroughProviders(Parameter parameter, RoutingContext context, JsonbResolvers resolvers,
+                                               ProviderRegistry registry, ProviderRegistry.RouteChain chain,
+                                               java.io.InputStream replaced) {
+        java.io.InputStream stream = replaced;
+        if (stream == null) {
+            var buffer = requestEntity(context);
+            // a reader is consulted even without a body: it may take the entity from elsewhere, as the headers
+            stream = buffer == null || buffer.length() == 0 ? java.io.InputStream.nullInputStream()
+                    : new java.io.ByteArrayInputStream(buffer.getBytes());
         }
+        var media = mediaType(context);
+        EntityInterceptors.Reading terminal = (type, generic, annotations, wanted, headers, input) -> {
+            var reader = registry.reader(type, generic, annotations, wanted);
+            if (reader != null) return reader.readFrom((Class) type, generic, annotations, wanted, headers, input);
+            if (!(wanted.isWildcardType() || wanted.isWildcardSubtype() && wanted.getType().equals("application")
+                    || isJsonContentType(wanted.toString()) || wanted.getType().equals("text"))) {
+                throw new NotSupportedException();
+            }
+            byte[] bytes = input.readAllBytes();
+            if (bytes.length == 0) return null;
+            String text = new String(bytes, StandardProviders.charset(wanted));
+            return decodeEntity(text, type, generic, wanted.toString(), resolvers);
+        };
+        var reading = new EntityInterceptors.Reader(chain.readerInterceptors(), RequestProperties.of(context),
+                parameter.getType(), parameter.getParameterizedType(), parameter.getAnnotations(), media,
+                requestHeaders(context), stream, terminal);
+        try {
+            return reading.proceed();
+        } catch (java.io.IOException failure) {
+            throw sneaky(failure);
+        }
+    }
 
-        var jsonb = resolvers.resolve(targetType, context.request().getHeader(HttpHeaders.CONTENT_TYPE));
+    /** Decodes JSON (or a convertible text) into the entity type with the application's JSON-B or the managed Jackson. */
+    static Object decodeEntity(String bodyString, Class<?> targetType, Type genericType, String contentType,
+                               JsonbResolvers resolvers) {
+        if (targetType == String.class) return bodyString;
+        var jsonb = resolvers.resolve(targetType, contentType);
         if (jsonb != null) return jsonb.fromJson(bodyString, genericType);
-
         try {
             ObjectMapper mapper = IGuiceContext.get(DefaultObjectMapper);
             JavaType javaType = mapper.getTypeFactory().constructType(genericType);

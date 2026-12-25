@@ -25,23 +25,69 @@ import java.util.Map;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
-/** The Vert.x request as seen by a Jakarta REST response filter. */
+/**
+ * The Vert.x request as seen by a Jakarta REST filter. Pre-matching filters may change the method and URI, post-matching
+ * filters may abort and replace the entity stream, and response filters see a request that has already run.
+ */
 final class ResponseFilterRequest implements ContainerRequestContext {
+    /** The point in the request lifecycle a filter runs at. */
+    enum Phase { PRE_MATCH, POST_MATCH, RESPONSE }
+
+    private static final String ENTITY_STREAM = ResponseFilterRequest.class.getName() + ".entityStream";
+    private static final String SECURITY = ResponseFilterRequest.class.getName() + ".security";
+
     private static final Pattern TAG = Pattern.compile("\\*|(?:W/)?\"[^\"]*\"");
     private final RoutingContext context;
     private final FilterHeaders<String> headers = new FilterHeaders<>();
-    private final Map<String, Object> properties = new LinkedHashMap<>();
+    private final Map<String, Object> properties;
+    private final Phase phase;
     private InputStream entity;
     private SecurityContext securityContext;
+    private Response aborted;
+    private boolean securityReplaced;
+    private String method;
+    private URI requestUri;
 
     ResponseFilterRequest(RoutingContext context, SecurityContext securityContext) {
+        this(context, securityContext, Phase.RESPONSE);
+    }
+
+    ResponseFilterRequest(RoutingContext context, SecurityContext securityContext, Phase phase) {
         this.context = context;
         this.securityContext = securityContext;
+        this.phase = phase;
+        this.properties = RequestProperties.of(context);
+        InputStream replaced = context.get(ENTITY_STREAM);
         context.request().headers().forEach(entry -> headers.add(entry.getKey(), entry.getValue()));
-        var body = context.body();
-        var buffer = body == null ? null : body.buffer();
-        if (buffer != null && buffer.length() > 0) entity = new ByteArrayInputStream(buffer.getBytes());
+        if (replaced != null) {
+            entity = replaced;
+        } else {
+            var body = context.body();
+            var buffer = body == null ? null : body.buffer();
+            if (buffer != null && buffer.length() > 0) entity = new ByteArrayInputStream(buffer.getBytes());
+        }
     }
+
+    /** The response a filter aborted the request with, or null. */
+    Response aborted() { return aborted; }
+
+    /** The method a pre-matching filter selected, or null when it did not change it. */
+    String newMethod() { return method; }
+
+    /** The request URI a pre-matching filter selected, or null when it did not change it. */
+    URI newRequestUri() { return requestUri; }
+
+    /** Publishes the entity stream and security context a post-matching filter left behind. */
+    void commit() {
+        if (entity != null) context.put(ENTITY_STREAM, entity);
+        if (securityReplaced) context.put(SECURITY, securityContext);
+    }
+
+    /** The entity stream a filter replaced, or null. */
+    static InputStream replacedEntity(RoutingContext context) { return context.get(ENTITY_STREAM); }
+
+    /** The security context a filter replaced, or null. */
+    static SecurityContext replacedSecurity(RoutingContext context) { return context.get(SECURITY); }
 
     @Override public Object getProperty(String name) { return properties.get(name); }
     @Override public Collection<String> getPropertyNames() { return List.copyOf(properties.keySet()); }
@@ -54,8 +100,9 @@ final class ResponseFilterRequest implements ContainerRequestContext {
 
     @Override public void removeProperty(String name) { properties.remove(name); }
     @Override public UriInfo getUriInfo() { return RestUriInfo.forRequest(context); }
+
     @Override public Request getRequest() { return new Preconditions(); }
-    @Override public String getMethod() { return context.request().method().name(); }
+    @Override public String getMethod() { return method == null ? context.request().method().name() : method; }
     @Override public MultivaluedMap<String, String> getHeaders() { return headers; }
     @Override public String getHeaderString(String name) { return headers.joined(name); }
 
@@ -91,14 +138,45 @@ final class ResponseFilterRequest implements ContainerRequestContext {
 
     @Override public boolean hasEntity() { return entity != null; }
     @Override public InputStream getEntityStream() { return entity == null ? InputStream.nullInputStream() : entity; }
-    @Override public void setEntityStream(InputStream value) { entity = value; }
+
+    @Override
+    public void setEntityStream(InputStream value) {
+        if (phase == Phase.RESPONSE) throw requestCommitted();
+        entity = value;
+    }
+
     @Override public SecurityContext getSecurityContext() { return securityContext; }
 
-    @Override public void setRequestUri(URI uri) { throw requestCommitted(); }
-    @Override public void setRequestUri(URI base, URI request) { throw requestCommitted(); }
-    @Override public void setMethod(String method) { throw requestCommitted(); }
-    @Override public void setSecurityContext(SecurityContext value) { throw requestCommitted(); }
-    @Override public void abortWith(Response response) { throw requestCommitted(); }
+    @Override
+    public void setRequestUri(URI uri) {
+        if (phase != Phase.PRE_MATCH) throw requestCommitted();
+        requestUri = uri;
+    }
+
+    @Override
+    public void setRequestUri(URI base, URI request) {
+        if (phase != Phase.PRE_MATCH) throw requestCommitted();
+        requestUri = request.isAbsolute() ? request : base.resolve(request);
+    }
+
+    @Override
+    public void setMethod(String value) {
+        if (phase != Phase.PRE_MATCH) throw requestCommitted();
+        method = value;
+    }
+
+    @Override
+    public void setSecurityContext(SecurityContext value) {
+        if (phase == Phase.RESPONSE) throw requestCommitted();
+        securityContext = value;
+        securityReplaced = true;
+    }
+
+    @Override
+    public void abortWith(Response response) {
+        if (phase == Phase.RESPONSE) throw requestCommitted();
+        aborted = response;
+    }
 
     private static IllegalStateException requestCommitted() {
         return new IllegalStateException("The resource has already run");

@@ -48,6 +48,7 @@ public class ResponseHandler {
     }
 
     static void processResponse(RoutingContext context, Object result, Method method, RestProviders providers) {
+        if (result == null && ServerSentEvents.owns(context)) return;
         boolean filtered = !providers.responseFilters().isEmpty();
         if (result == null && !filtered) {
             context.response().setStatusCode(204).end();
@@ -105,8 +106,8 @@ public class ResponseHandler {
     private static void writeResult(RoutingContext context, Object result, Method method,
                                     RestProviders providers, boolean filtered) {
         try {
-            String contentType = result == null ? null : responseContentType(context, result, method);
-            if (result instanceof Response || filtered) {
+            String contentType = result == null ? null : responseContentType(context, result, method, providers);
+            if (result instanceof Response || filtered || customWriting(context, providers)) {
                 Response response = switch (result) {
                     case null -> Response.noContent().build();
                     case Response supplied -> supplied;
@@ -123,11 +124,35 @@ public class ResponseHandler {
         }
     }
 
-    private static String responseContentType(RoutingContext context, Object result, Method method) {
+    private static String responseContentType(RoutingContext context, Object result, Method method,
+                                              RestProviders providers) {
         String type = getContentType(context, method);
         if (result instanceof Response) return type;
-        if (type == null) return defaultContentType(result);
-        return result instanceof byte[] && isJsonContentType(type) ? MediaType.APPLICATION_OCTET_STREAM : type;
+        if (type == null) return writerContentType(context, result, method, providers);
+        // bytes declared as JSON are binary, but an explicitly requested media type is honoured as it was asked for
+        return result instanceof byte[] && isJsonContentType(type) && !requested(context)
+                ? MediaType.APPLICATION_OCTET_STREAM : type;
+    }
+
+    /** True when the request itself asked for a concrete media type. */
+    private static boolean requested(RoutingContext context) {
+        if (context.request().getHeader(HttpHeaders.ACCEPT) == null) return false;
+        String negotiated = context.get(OperationRegistry.NEGOTIATED_MEDIA_TYPE);
+        if (negotiated == null) negotiated = context.getAcceptableContentType();
+        return negotiated != null && !negotiated.contains("*");
+    }
+
+    /** The media type an application entity writer declares for the entity, else the standard default. */
+    private static String writerContentType(RoutingContext context, Object entity, Method method,
+                                            RestProviders providers) {
+        var registry = providers.registry();
+        if (registry.hasUserWriters()) {
+            var accepted = new java.util.ArrayList<MediaType>();
+            for (var header : context.parsedHeaders().accept()) accepted.add(MediaType.valueOf(header.rawValue()));
+            var produced = registry.producedType(entity, entityType(method, entity), accepted);
+            if (produced != null) return produced.toString();
+        }
+        return defaultContentType(entity);
     }
 
     /**
@@ -161,11 +186,24 @@ public class ResponseHandler {
             contentType = media == null ? null : media.toString();
         }
         Object entity = response.getEntity();
-        if (entity != null && (contentType == null || contentType.isEmpty())) contentType = defaultContentType(entity);
-        byte[] body = entity == null ? null : convertToResponseBody(entity, contentType, providers.jsonb());
+        if (entity != null && (contentType == null || contentType.isEmpty() || media != null && media.isWildcardType()
+                || media != null && media.isWildcardSubtype() && !media.getType().equals("*"))) {
+            contentType = writerContentType(context, entity, method, providers);
+        }
+        MultivaluedMap<String, Object> headers = response.getHeaders();
+        byte[] body;
+        if (entity == null) {
+            body = null;
+        } else if (customWriting(context, providers)) {
+            var written = writeEntity(context, response, entity, contentType, method, providers);
+            body = written.body();
+            headers = written.headers();
+            contentType = written.contentType();
+        } else {
+            body = convertToResponseBody(entity, contentType, providers.jsonb());
+        }
         if (filtered != null) body = filtered.finish(body);
         var target = context.response().setStatusCode(response.getStatus());
-        MultivaluedMap<String, Object> headers = response.getHeaders();
         if (headers != null) {
             headers.forEach((name, values) -> {
                 if (values != null) {
@@ -186,6 +224,71 @@ public class ResponseHandler {
             target.end();
         } else {
             target.end(Buffer.buffer(body));
+        }
+    }
+
+    /** True when entity providers or interceptors, not just the built-in handling, take part in writing entities. */
+    private static boolean customWriting(RoutingContext context, RestProviders providers) {
+        var registry = providers.registry();
+        if (registry.hasUserWriters()) return true;
+        return OperationRegistry.selectedChain(context, registry).writerInterceptors().length > 0;
+    }
+
+    private record Written(byte[] body, String contentType, MultivaluedMap<String, Object> headers) {}
+
+    /** Writes an entity through the registered entity providers and the writer interceptors of the route. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static Written writeEntity(RoutingContext context, Response response, Object entity, String contentType,
+                                       Method method, RestProviders providers) throws Exception {
+        var registry = providers.registry();
+        var chain = OperationRegistry.selectedChain(context, registry);
+        var headers = new FilterHeaders<Object>();
+        if (response.getHeaders() != null) response.getHeaders().forEach((name, values) -> headers.put(name, new java.util.ArrayList<>(values)));
+        var media = MediaType.valueOf(contentType);
+        // a wildcard cannot be sent as the Content-Type of an entity the application provides the writers for
+        if (media.isWildcardType() || media.isWildcardSubtype()) throw new jakarta.ws.rs.NotAcceptableException();
+        var generic = com.guicedee.rest.implementations.GuicedRuntimeDelegate.responseEntityType(response);
+        if (generic == null) generic = entityType(method, entity);
+        var annotations = response.hasEntity() && response.getEntity() != null && method != null
+                ? method.getAnnotations() : new java.lang.annotation.Annotation[0];
+        var supplied = com.guicedee.rest.implementations.GuicedRuntimeDelegate.responseEntityAnnotations(response);
+        if (supplied.length > 0) annotations = supplied;
+        var out = new java.io.ByteArrayOutputStream();
+        EntityInterceptors.Writing terminal = (value, type, genericType, entityAnnotations, wanted, header, stream) -> {
+            if (value == null) return;
+            var writer = registry.writer(type, genericType, entityAnnotations, wanted);
+            if (writer != null) {
+                writer.writeTo(value, type, genericType, entityAnnotations, wanted, header, stream);
+            } else {
+                stream.write(convertToResponseBody(value, wanted.toString(), providers.jsonb()));
+            }
+        };
+        var writing = new EntityInterceptors.Writer(chain.writerInterceptors(), RequestProperties.of(context), entity,
+                entity.getClass(), generic, annotations, media, headers, out, terminal);
+        writing.proceed();
+        out.flush();
+        var finalMedia = writing.mediaType();
+        return new Written(out.toByteArray(), finalMedia == null ? contentType : finalMedia.toString(), headers);
+    }
+
+    /** The generic type of an entity: the declared return type when it describes the entity, else its class. */
+    private static java.lang.reflect.Type entityType(Method method, Object entity) {
+        if (method != null) {
+            var declared = method.getGenericReturnType();
+            Class<?> raw = declared instanceof Class<?> type ? type
+                    : declared instanceof java.lang.reflect.ParameterizedType parameterized
+                    && parameterized.getRawType() instanceof Class<?> rawType ? rawType : null;
+            if (raw != null && raw != Object.class && raw.isInstance(entity)) return declared;
+        }
+        return entity.getClass();
+    }
+
+    /** Writes a response a filter aborted the request with. */
+    static void writeAborted(RoutingContext context, Response response, RestProviders providers, Method method) {
+        try {
+            writeResponse(context, response, errorEntityType(response), providers, method);
+        } catch (Exception failure) {
+            handleException(context, failure, providers);
         }
     }
 
@@ -254,7 +357,7 @@ public class ResponseHandler {
      * @param contentType The content type
      * @return The response body as a byte array
      */
-    private static byte[] convertToResponseBody(Object result, String contentType, JsonbResolvers resolvers) {
+    static byte[] convertToResponseBody(Object result, String contentType, JsonbResolvers resolvers) {
         // Raw byte arrays are written as-is regardless of content type
         if (result instanceof byte[] bytes) {
             return bytes;
@@ -282,6 +385,22 @@ public class ResponseHandler {
                 throw new java.io.UncheckedIOException(failure);
             }
         }
+        if (result instanceof java.io.Reader || result instanceof javax.xml.transform.Source
+                || isDataSource(result) || (result instanceof MultivaluedMap<?, ?>
+                && MediaType.APPLICATION_FORM_URLENCODED.equals(contentType))) {
+            var writer = ProviderRegistry.EMPTY.writer(result.getClass(), result.getClass(), new java.lang.annotation.Annotation[0],
+                    MediaType.valueOf(contentType));
+            if (writer != null) {
+                var buffer = new java.io.ByteArrayOutputStream();
+                try {
+                    writer.writeTo(result, result.getClass(), result.getClass(), new java.lang.annotation.Annotation[0],
+                            MediaType.valueOf(contentType), new FilterHeaders<>(), buffer);
+                } catch (java.io.IOException failure) {
+                    throw new java.io.UncheckedIOException(failure);
+                }
+                return buffer.toByteArray();
+            }
+        }
         // Check if the content type is JSON (handles variations like application/json;charset=utf-8)
         if (isJsonContentType(contentType)) {
             if (isJsonValue(result.getClass())) {
@@ -295,10 +414,24 @@ public class ResponseHandler {
             return encodeJson(result);
         } else if (contentType.equals(MediaType.TEXT_PLAIN) || contentType.startsWith("text/")) {
             return result.toString().getBytes(StandardCharsets.UTF_8);
+        } else if (result instanceof CharSequence || result instanceof Number || result instanceof Boolean
+                || result instanceof Character) {
+            // The standard providers write text, numbers and booleans as they are for any non-JSON media type
+            return result.toString().getBytes(StandardCharsets.UTF_8);
         } else {
             // For other content types, try JSON encoding as a sensible default
             return encodeJson(result);
         }
+    }
+
+    /** Recognizes a {@code jakarta.activation.DataSource} without linking the optional activation API. */
+    private static boolean isDataSource(Object entity) {
+        for (Class<?> current = entity.getClass(); current != null; current = current.getSuperclass()) {
+            for (Class<?> implemented : current.getInterfaces()) {
+                if (implemented.getName().equals("jakarta.activation.DataSource")) return true;
+            }
+        }
+        return false;
     }
 
     /** Recognizes a Jakarta JSON Processing value without linking the optional {@code jakarta.json} API. */
@@ -397,10 +530,16 @@ public class ResponseHandler {
             }
             return;
         }
-        context.response()
-                .setStatusCode(statusCode)
-                .putHeader(HttpHeaders.CONTENT_TYPE, MediaType.TEXT_PLAIN)
-                .end(message);
+        var failureResponse = context.response().setStatusCode(statusCode);
+        if (failure instanceof WebApplicationException web && web.getResponse().getHeaders() != null) {
+            // the headers the application put on the exception's response, such as Retry-After or Allow
+            web.getResponse().getStringHeaders().forEach((name, values) -> {
+                if (!name.equalsIgnoreCase(HttpHeaders.CONTENT_TYPE) && !name.equalsIgnoreCase(HttpHeaders.CONTENT_LENGTH)) {
+                    failureResponse.putHeader(name, String.join(",", values));
+                }
+            });
+        }
+        failureResponse.putHeader(HttpHeaders.CONTENT_TYPE, MediaType.TEXT_PLAIN).end(message);
     }
 
     static void writeMappedResponse(RoutingContext context, Throwable failure, RestProviders providers,

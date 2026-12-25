@@ -46,6 +46,12 @@ final class RestContexts {
         register(Request.class, RequestPreconditions::new);
         register(HttpHeaders.class, RestContexts::headers);
         register(ResourceInfo.class, RestContexts::resourceInfo);
+        register(jakarta.ws.rs.container.ResourceContext.class, RestResourceContext::new);
+        register(jakarta.ws.rs.sse.Sse.class, context -> ServerSentEvents.FACTORY);
+        register(jakarta.ws.rs.sse.SseEventSink.class, ServerSentEvents::sink);
+        register(jakarta.ws.rs.ext.Providers.class, context -> OperationRegistry.selectedProviders(context).registry());
+        register(jakarta.ws.rs.core.Configuration.class,
+                context -> OperationRegistry.selectedProviders(context).registry().configuration());
     }
 
     /** Contexts that are concrete classes cannot be proxied, so they are resolved when they are injected. */

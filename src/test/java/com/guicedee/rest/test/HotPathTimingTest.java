@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.guicedee.rest.test;
+
+import com.guicedee.client.IGuiceContext;
+import io.smallrye.mutiny.Uni;
+import io.vertx.core.Vertx;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.NameBinding;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.container.ContainerResponseContext;
+import jakarta.ws.rs.container.ContainerResponseFilter;
+import jakarta.ws.rs.core.Application;
+import jakarta.ws.rs.core.MediaType;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Times the request hot path for a plain object, a {@code Uni} and a route with a response filter, so a change to the
+ * provider subsystem shows in microseconds per request. The figures go to the console and to
+ * {@code target/hot-path-timing.txt}; the only assertion is that every route answers correctly and promptly.
+ * It runs only with {@code -Drest.hotpath=true}, because it takes about a minute.
+ */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@EnabledIfSystemProperty(named = "rest.hotpath", matches = "true")
+public class HotPathTimingTest {
+    private static final int WARMUP = 3_000;
+    private static final int MEASURED = 10_000;
+    private static final int ROUNDS = 5;
+    private HttpClient client;
+
+    @BeforeAll
+    void start() throws Exception {
+        System.setProperty("REST_APPLICATION_CLASS", TimingApplication.class.getName());
+        System.setProperty("REST_APPLICATION_PATH", "/time");
+        IGuiceContext.registerModule(TimingApplication.class);
+        IGuiceContext.instance().inject();
+        TestServerReady.waitForServer();
+        client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    }
+
+    @AfterAll
+    void stop() throws Exception {
+        if (client != null) client.close();
+        IGuiceContext.get(Vertx.class).close().toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);
+        System.clearProperty("REST_APPLICATION_CLASS");
+        System.clearProperty("REST_APPLICATION_PATH");
+    }
+
+    @Test
+    void measuresTheThreeHotPaths() throws Exception {
+        var report = new StringBuilder();
+        for (String route : new String[]{"plain", "uni", "filtered"}) {
+            assertEquals(200, get("/time/hot/" + route).statusCode(), route);
+            for (int i = 0; i < WARMUP; i++) get("/time/hot/" + route);
+            double[] rounds = new double[ROUNDS];
+            for (int round = 0; round < ROUNDS; round++) {
+                long started = System.nanoTime();
+                for (int i = 0; i < MEASURED; i++) get("/time/hot/" + route);
+                rounds[round] = (System.nanoTime() - started) / 1_000.0 / MEASURED;
+            }
+            Arrays.sort(rounds);
+            double median = rounds[ROUNDS / 2];
+            assertTrue(median < 20_000, route + " took " + median + " us per request");
+            report.append(String.format("%-9s median %.1f us/request  best %.1f  worst %.1f  (%d requests x %d rounds)%n",
+                    route, median, rounds[0], rounds[ROUNDS - 1], MEASURED, ROUNDS));
+        }
+        System.out.println("HOT-PATH TIMING" + System.lineSeparator() + report);
+        Files.writeString(java.nio.file.Path.of("target", "hot-path-timing.txt"), report.toString());
+    }
+
+    private HttpResponse<String> get(String path) throws Exception {
+        return client.send(HttpRequest.newBuilder(URI.create("http://localhost:8080" + path))
+                .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    public static class TimingApplication extends Application {
+        @Override
+        public Set<Class<?>> getClasses() {
+            return Set.of(HotResource.class, Stamp.class);
+        }
+    }
+
+    @NameBinding
+    @Target({ElementType.TYPE, ElementType.METHOD})
+    @Retention(RetentionPolicy.RUNTIME)
+    public @interface Stamped {}
+
+    public record Payload(String name, int value) {}
+
+    @Path("hot")
+    public static class HotResource {
+        @GET
+        @Path("plain")
+        @Produces(MediaType.APPLICATION_JSON)
+        public Payload plain() {
+            return new Payload("plain", 1);
+        }
+
+        @GET
+        @Path("uni")
+        @Produces(MediaType.APPLICATION_JSON)
+        public Uni<Payload> uni() {
+            return Uni.createFrom().item(new Payload("uni", 2));
+        }
+
+        @GET
+        @Path("filtered")
+        @Stamped
+        @Produces(MediaType.APPLICATION_JSON)
+        public Payload filtered() {
+            return new Payload("filtered", 3);
+        }
+    }
+
+    @Stamped
+    public static class Stamp implements ContainerResponseFilter {
+        @Override
+        public void filter(ContainerRequestContext request, ContainerResponseContext response) {
+            response.getHeaders().putSingle("X-Stamp", "1");
+        }
+    }
+}

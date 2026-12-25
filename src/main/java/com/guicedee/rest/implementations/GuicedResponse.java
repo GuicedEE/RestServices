@@ -33,6 +33,7 @@ final class GuicedResponse extends Response {
     private final Annotation[] entityAnnotations;
     private final HeaderMultivaluedMap headers;
     private boolean closed;
+    private java.lang.reflect.Type entityType;
 
     GuicedResponse(int status, String reasonPhrase, Object entity, Annotation[] entityAnnotations,
                    HeaderMultivaluedMap headers) {
@@ -42,6 +43,15 @@ final class GuicedResponse extends Response {
         this.entity = entity;
         this.entityAnnotations = entityAnnotations;
         this.headers = headers;
+    }
+
+    GuicedResponse withEntityType(java.lang.reflect.Type type) {
+        this.entityType = type;
+        return this;
+    }
+
+    java.lang.reflect.Type entityType() {
+        return entityType;
     }
 
     Annotation[] entityAnnotations() {

@@ -12,14 +12,16 @@ import jakarta.ws.rs.ext.ExceptionMapper;
 import java.lang.reflect.ParameterizedType;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 
 /** Resolves a mapper by exception class and then by provider priority. */
 final class ExceptionMappers {
-    static final ExceptionMappers EMPTY = new ExceptionMappers(Map.of());
+    static final ExceptionMappers EMPTY = new ExceptionMappers(Map.of(), IGuiceContext::get);
 
     private final Map<Class<?>, Registration> mappers;
 
-    ExceptionMappers(Map<Class<?>, Object> registrations) {
+    ExceptionMappers(Map<Class<?>, Object> registrations, Function<Class<?>, Object> factory) {
         var selected = new LinkedHashMap<Class<?>, Registration>();
         registrations.forEach((type, instance) -> {
             if (!ExceptionMapper.class.isAssignableFrom(type) || !Discovery.isConcrete(type)) return;
@@ -28,7 +30,8 @@ final class ExceptionMappers {
                     && parameterized.getActualTypeArguments()[0] instanceof Class<?> handled
                     && Throwable.class.isAssignableFrom(handled)) {
                 var priority = type.getAnnotation(Priority.class);
-                var registration = new Registration(type, instance, priority == null ? Priorities.USER : priority.value());
+                var registration = new Registration(type, instance, priority == null ? Priorities.USER : priority.value(), factory,
+                        new AtomicReference<>(instance));
                 selected.merge(handled, registration, (first, second) ->
                         first.priority() <= second.priority() ? first : second);
             }
@@ -48,11 +51,26 @@ final class ExceptionMappers {
         return mappers.isEmpty();
     }
 
-    record Registration(Class<?> type, Object instance, int priority) {
+    /** A mapper registration; the mapper is created by the application's provider registry on first use. */
+    record Registration(Class<?> type, Object instance, int priority, Function<Class<?>, Object> factory,
+                        AtomicReference<Object> created) {
         @SuppressWarnings("unchecked")
+        ExceptionMapper<Throwable> mapper() {
+            Object current = created.get();
+            if (current == null) {
+                synchronized (created) {
+                    current = created.get();
+                    if (current == null) {
+                        current = factory.apply(type);
+                        created.set(current);
+                    }
+                }
+            }
+            return (ExceptionMapper<Throwable>) current;
+        }
+
         Response toResponse(Throwable failure) {
-            var mapper = (ExceptionMapper<Throwable>) (instance == null ? IGuiceContext.get(type) : instance);
-            return mapper.toResponse(failure);
+            return mapper().toResponse(failure);
         }
     }
 }

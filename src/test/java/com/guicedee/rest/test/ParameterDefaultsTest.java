@@ -230,6 +230,7 @@ public class ParameterDefaultsTest {
         RoutingContext context = proxy(RoutingContext.class, (proxy, method, args) -> switch (method.getName()) {
             case "request" -> request;
             case "pathParam" -> "id".equals(args[0]) ? "42" : null;
+            case "get" -> null; // no matched route, so no application providers
             default -> throw new AssertionError(method);
         });
 
@@ -259,6 +260,10 @@ public class ParameterDefaultsTest {
             return buffer;
         });
         RoutingContext context = proxy(RoutingContext.class, (proxy, method, args) -> {
+            // the request carries no matched route, so the provider lookups find nothing
+            if (method.getName().equals("get")) return null;
+            // an empty body is checked for a URL-encoded form, which this request is not
+            if (method.getName().equals("request")) return proxy(io.vertx.core.http.HttpServerRequest.class, (p, m, a) -> null);
             assertEquals("body", method.getName());
             return body;
         });

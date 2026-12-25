@@ -38,6 +38,8 @@ final class ResponseFilterResponse implements ContainerResponseContext {
     private String reason;
     private Object entity;
     private Annotation[] annotations;
+    /** True once a filter has supplied the annotations with the entity, which then describe the entity alone. */
+    private boolean annotationsReplaced;
 
     ResponseFilterResponse(Response response, String contentType, Annotation[] methodAnnotations) {
         this.methodAnnotations = methodAnnotations;
@@ -158,6 +160,7 @@ final class ResponseFilterResponse implements ContainerResponseContext {
     public void setEntity(Object value, Annotation[] annotations, MediaType mediaType) {
         entity = value;
         this.annotations = annotations == null ? new Annotation[0] : annotations.clone();
+        this.annotationsReplaced = true;
         if (mediaType == null) headers.remove("Content-Type");
         else headers.putSingle("Content-Type", mediaType);
     }
@@ -165,7 +168,7 @@ final class ResponseFilterResponse implements ContainerResponseContext {
     @Override
     public Annotation[] getEntityAnnotations() {
         var combined = new LinkedHashMap<Class<? extends Annotation>, Annotation>();
-        for (Annotation annotation : methodAnnotations) combined.put(annotation.annotationType(), annotation);
+        if (!annotationsReplaced) for (Annotation annotation : methodAnnotations) combined.put(annotation.annotationType(), annotation);
         for (Annotation annotation : annotations) combined.put(annotation.annotationType(), annotation);
         return combined.values().toArray(Annotation[]::new);
     }

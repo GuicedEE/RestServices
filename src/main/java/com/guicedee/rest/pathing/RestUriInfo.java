@@ -62,6 +62,11 @@ final class RestUriInfo {
 
     private RestUriInfo() {}
 
+    /** The {@code UriInfo} that answers for whichever REST request is running on the calling thread. */
+    static UriInfo proxy() {
+        return PROXY;
+    }
+
     /** The routing context of the REST invocation running on this thread, or null outside one. */
     static RoutingContext currentContext() {
         var request = CURRENT.get();

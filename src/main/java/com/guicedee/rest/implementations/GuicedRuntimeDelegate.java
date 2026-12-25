@@ -120,4 +120,9 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
     public static Annotation[] responseEntityAnnotations(Response response) {
         return response instanceof GuicedResponse guiced ? guiced.entityAnnotations() : new Annotation[0];
     }
+
+    /** The generic type carried by a {@code GenericEntity} supplied to the response builder, or null. */
+    public static java.lang.reflect.Type responseEntityType(Response response) {
+        return response instanceof GuicedResponse guiced ? guiced.entityType() : null;
+    }
 }

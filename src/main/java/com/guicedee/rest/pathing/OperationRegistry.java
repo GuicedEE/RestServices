@@ -44,6 +44,8 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
     private static final String LOCATOR_POSITIONS = OperationRegistry.class.getName() + ".locatorPositions";
     static final String NEGOTIATED_MEDIA_TYPE = OperationRegistry.class.getName() + ".mediaType";
     static final String APPLICATION_PATH = OperationRegistry.class.getName() + ".applicationPath";
+    private static final String PROVIDERS = OperationRegistry.class.getName() + ".providers";
+    private static final String PRE_MATCHED = OperationRegistry.class.getName() + ".preMatched";
 
     @Inject
     private Vertx vertx;
@@ -88,37 +90,97 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
         dispatcher.route()
                 .handler(this::authenticate)
                 .handler(context -> dispatch(context, dispatcher));
-        builder.route().handler(context -> {
-            RouteMatcher.Decision decision;
-            String path = RouteMatcher.requestPath(context);
-            try {
-                decision = matcher.select(context, path);
-            } catch (IllegalArgumentException malformed) {
-                context.response().setStatusCode(400).end();
-                return;
-            }
-            var mount = application.mounts().stream().filter(candidate -> candidate.contains(path)
-                    && (decision == null || decision.providers() == candidate.providers())).findFirst();
-            if (decision == null && mount.isEmpty()) {
-                context.next();
-                return;
-            }
-            String applicationPath = mount.map(RestApplications.Mount::path).orElse(deploymentPath);
-            context.put(APPLICATION_PATH, PathHandler.appendPath(PathHandler.normalizePath(context.mountPoint()), applicationPath));
-            if (decision == null) {
-                if (!mapRoutingFailure(context, 404, null, mount.get().providers())) {
-                    context.next();
-                }
-            } else {
-                applyDecision(context, decision, dispatcher);
-            }
-        });
+        builder.route().handler(context -> route(context, matcher, application, deploymentPath, dispatcher));
         return builder;
     }
 
     static Method selectedMethod(RoutingContext context) {
         RouteMatcher.Selection selection = context.get(SELECTION);
         return selection == null || selection.match().route().locator() ? null : selection.match().route().method();
+    }
+
+    private void route(RoutingContext context, RouteMatcher matcher, JakartaWsScanner.ApplicationRoutes application,
+                       String deploymentPath, Router dispatcher) {
+        RouteMatcher.Decision decision;
+        String path = RouteMatcher.requestPath(context);
+        try {
+            decision = matcher.select(context, path);
+        } catch (IllegalArgumentException malformed) {
+            context.response().setStatusCode(400).end();
+            return;
+        }
+        var mount = application.mounts().stream().filter(candidate -> candidate.contains(path)
+                && (decision == null || decision.providers() == candidate.providers())).findFirst();
+        if (decision == null && mount.isEmpty()) {
+            context.next();
+            return;
+        }
+        String applicationPath = mount.map(RestApplications.Mount::path).orElse(deploymentPath);
+        context.put(APPLICATION_PATH, PathHandler.appendPath(PathHandler.normalizePath(context.mountPoint()), applicationPath));
+        var providers = decision != null ? decision.providers() : mount.get().providers();
+        if (providers != null) context.put(PROVIDERS, providers);
+        if (providers != null && providers.registry().hasPreMatching() && context.get(PRE_MATCHED) == null) {
+            context.put(PRE_MATCHED, true);
+            preMatch(context, providers, () -> route(context, matcher, application, deploymentPath, dispatcher));
+            return;
+        }
+        if (decision == null) {
+            if (!mapRoutingFailure(context, 404, null, mount.get().providers())) {
+                context.next();
+            }
+        } else {
+            applyDecision(context, decision, dispatcher);
+        }
+    }
+
+    /**
+     * Runs the pre-matching request filters off the event loop, then continues routing: with the request the filters
+     * rewrote, with the response they aborted with, or unchanged.
+     */
+    private void preMatch(RoutingContext context, RestProviders providers, Runnable unchanged) {
+        vertx.<ResponseFilterRequest>executeBlocking(() -> {
+            var holder = new ResponseFilterRequest[1];
+            invokeInRequestScope(context, () -> holder[0] = RequestFilters.run(context,
+                    providers.registry().preMatching(), ResponseFilterRequest.Phase.PRE_MATCH));
+            return holder[0];
+        }, false).onComplete(outcome -> {
+            if (outcome.failed()) {
+                ResponseHandler.handleException(context, outcome.cause(), providers);
+                return;
+            }
+            var request = outcome.result();
+            if (request.aborted() != null) {
+                ResponseHandler.writeAborted(context, request.aborted(), providers, null);
+                return;
+            }
+            String method = request.newMethod();
+            var uri = request.newRequestUri();
+            if (method == null && uri == null) {
+                unchanged.run();
+                return;
+            }
+            var verb = method == null ? context.request().method() : io.vertx.core.http.HttpMethod.valueOf(method);
+            String target = uri == null ? context.normalizedPath() : uri.getRawPath();
+            context.reroute(verb, target);
+        });
+    }
+
+    /** The filters and interceptors of the matched resource method, or the application's global ones. */
+    static ProviderRegistry.RouteChain selectedChain(RoutingContext context, ProviderRegistry registry) {
+        RouteMatcher.Selection selection = context.get(SELECTION);
+        if (selection == null || selection.match().route().locator()) return registry.globalChain();
+        return selection.match().route().chain();
+    }
+
+    /** The providers of the application that owns the matched route, or the empty providers before a match. */
+    static RestProviders selectedProviders(RoutingContext context) {
+        RouteMatcher.Selection selection = context.get(SELECTION);
+        if (selection != null) {
+            var providers = selection.match().route().resource().providers();
+            if (providers != null) return providers;
+        }
+        RestProviders providers = context.get(PROVIDERS);
+        return providers == null ? RestProviders.EMPTY : providers;
     }
 
     static Class<?> selectedResource(RoutingContext context) {
@@ -258,7 +320,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
                     var type = instance.getClass();
                     var resource = new JakartaWsScanner.ResourceInfo(type, "/",
                             JakartaWsScanner.scanForResourceMethods(type), route.resource().getApplicationClass(),
-                            instance, providers);
+                            instance, providers).located();
                     var decision = new RouteMatcher(List.of(resource)).select(context, remaining);
                     if (decision == null) {
                         endRoutingDecision(context, 404, null, providers);
@@ -325,6 +387,17 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
                                 method.getName(),
                                 resourceInfo.getResourceClass().getName());
 
+                        var providers = resourceInfo.providers();
+                        var chain = selectedChain(context, providers.registry());
+                        if (chain.requestFilters().length > 0) {
+                            var filtered = RequestFilters.run(context, chain.requestFilters(),
+                                    ResponseFilterRequest.Phase.POST_MATCH);
+                            if (filtered.aborted() != null) {
+                                ResponseHandler.writeAborted(context, filtered.aborted(), providers, method);
+                                return;
+                            }
+                        }
+
                         // Extract parameters
                         logger.trace("Extracting parameters for method: {}", method.getName());
                         Object[] parameters = ParameterExtractor.extractParameters(method, context, resourceInfo.jsonbResolvers());
@@ -333,7 +406,8 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
                         Object instance = resourceInfo.getResourceInstance(context);
                         ResourceMatches.get(context).matchResource(instance);
                         RestUriInfo.inject(instance);
-                        ParamBinder.inject(instance, context);
+                        // the creator of a sub-resource initializes it; the runtime does not modify its fields
+                        if (!resourceInfo.isLocated()) ParamBinder.inject(instance, context);
                         logger.trace(
                                 "Resource instance: {}",
                                 instance != null ? instance.getClass().getName() : "null");

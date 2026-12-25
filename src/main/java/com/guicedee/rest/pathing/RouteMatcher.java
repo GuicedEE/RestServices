@@ -30,8 +30,11 @@ final class RouteMatcher {
                 var verb = HttpMethodHandler.getHttpMethod(method);
                 boolean locator = verb == null;
                 var template = RouteTemplate.compile(resource.getBasePath(), method, locator);
+                var chain = locator || resource.providers() == null ? ProviderRegistry.RouteChain.NONE
+                        : resource.providers().registry().chain(resource.getResourceClass(),
+                        resource.getApplicationClass(), method);
                 endpoints.add(new Route(resource, method, verb, root, template,
-                        locator ? null : new RouteMediaTypes(resource.getResourceClass(), method)));
+                        locator ? null : new RouteMediaTypes(resource.getResourceClass(), method), chain));
             }
         }
         routes = List.copyOf(endpoints);
@@ -105,7 +108,7 @@ final class RouteMatcher {
     }
 
     record Route(JakartaWsScanner.ResourceInfo resource, Method method, HttpMethod verb, RouteTemplate root,
-                 RouteTemplate template, RouteMediaTypes media) {
+                 RouteTemplate template, RouteMediaTypes media, ProviderRegistry.RouteChain chain) {
         boolean locator() {
             return verb == null;
         }

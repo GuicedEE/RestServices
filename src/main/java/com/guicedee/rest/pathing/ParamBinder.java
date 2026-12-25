@@ -142,7 +142,9 @@ final class ParamBinder {
         if (spec.kind() == Kind.PATH && rawType == PathSegment.class) return pathSegment(spec, context);
         boolean collection = rawType == List.class || rawType == Set.class || rawType == SortedSet.class
                 || rawType == Collection.class;
-        return convert(values(spec, context, collection), rawType, genericType, spec);
+        var registry = OperationRegistry.selectedProviders(context).registry();
+        return convert(values(spec, context, collection), rawType, genericType, spec,
+                registry.hasConverters() ? registry : null, element.getAnnotations());
     }
 
     private static Spec spec(AnnotatedElement element, Class<?> owner) {
@@ -293,13 +295,14 @@ final class ParamBinder {
         return java.net.URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
-    private static Object convert(List<String> values, Class<?> rawType, Type genericType, Spec spec) {
+    private static Object convert(List<String> values, Class<?> rawType, Type genericType, Spec spec,
+                                  ProviderRegistry registry, java.lang.annotation.Annotation[] annotations) {
         boolean collection = rawType == List.class || rawType == Set.class || rawType == SortedSet.class
                 || rawType == Collection.class;
         if (!collection) {
             String value = values.isEmpty() ? spec.defaultValue() : values.getFirst();
             if (value == null) return rawType.isPrimitive() ? null : null;
-            return convertOne(value, rawType, spec);
+            return convertOne(value, rawType, genericType, spec, registry, annotations);
         }
         if (!(genericType instanceof ParameterizedType parameterized)) {
             throw new IllegalArgumentException("Query parameter collection requires an element type: " + spec);
@@ -311,14 +314,19 @@ final class ParamBinder {
         }
         var sources = values.isEmpty() && spec.defaultValue() != null ? List.of(spec.defaultValue()) : values;
         var converted = new ArrayList<Object>(sources.size());
-        for (String value : sources) converted.add(convertOne(value, element, spec));
+        for (String value : sources) converted.add(convertOne(value, element, argument, spec, registry, annotations));
         if (rawType == Set.class) return Collections.unmodifiableSet(new LinkedHashSet<>(converted));
         if (rawType == SortedSet.class) return Collections.unmodifiableSortedSet(new TreeSet<>(converted));
         return Collections.unmodifiableList(converted);
     }
 
-    private static Object convertOne(String value, Class<?> type, Spec spec) {
+    private static Object convertOne(String value, Class<?> type, Type generic, Spec spec, ProviderRegistry registry,
+                                     java.lang.annotation.Annotation[] annotations) {
         try {
+            if (registry != null) {
+                var converter = registry.converter(type, generic, annotations);
+                if (converter != null) return converter.fromString(value);
+            }
             Object converted = ParameterExtractor.convertParameter(value, type);
             if (converted == null && !type.isPrimitive()) {
                 throw new IllegalArgumentException("No conversion from String to " + type.getName());
@@ -352,8 +360,8 @@ final class ParamBinder {
         var parameters = chosen.getParameters();
         var arguments = new Object[parameters.length];
         for (int i = 0; i < parameters.length; i++) {
-            Object value = bind(parameters[i], parameters[i].getType(), parameters[i].getParameterizedType(),
-                    type, context);
+            Object value = isContext(parameters[i]) ? contextValue(parameters[i].getType(), context)
+                    : bind(parameters[i], parameters[i].getType(), parameters[i].getParameterizedType(), type, context);
             arguments[i] = value == NOT_BOUND || value == null && parameters[i].getType().isPrimitive()
                     ? ParameterExtractor.primitiveFallback(parameters[i].getType()) : value;
         }
@@ -371,8 +379,21 @@ final class ParamBinder {
 
     private static boolean allAnnotated(Constructor<?> constructor) {
         for (var parameter : constructor.getParameters()) {
-            if (spec(parameter, constructor.getDeclaringClass()) == null) return false;
+            if (spec(parameter, constructor.getDeclaringClass()) == null && !isContext(parameter)) return false;
         }
         return true;
+    }
+
+    private static boolean isContext(java.lang.reflect.Parameter parameter) {
+        if (!parameter.isAnnotationPresent(jakarta.ws.rs.core.Context.class)) return false;
+        var type = parameter.getType();
+        return type == jakarta.ws.rs.core.UriInfo.class || type == jakarta.ws.rs.core.SecurityContext.class
+                || RestContexts.supports(type);
+    }
+
+    private static Object contextValue(Class<?> type, RoutingContext context) {
+        if (type == jakarta.ws.rs.core.UriInfo.class) return RestUriInfo.forRequest(context);
+        if (type == jakarta.ws.rs.core.SecurityContext.class) return RestSecurityContext.forRequest(context);
+        return RestContexts.forRequest(type, context);
     }
 }

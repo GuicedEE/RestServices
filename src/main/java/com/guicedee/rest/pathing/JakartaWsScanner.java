@@ -15,7 +15,9 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.lang.reflect.Method;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -130,13 +132,56 @@ public class JakartaWsScanner {
         Method[] methods = resourceClass.getMethods();
 
         for (Method method : methods) {
-            if (!method.isBridge() && !method.isSynthetic()
-                    && (HttpMethodHandler.hasHttpMethodAnnotation(method) || method.isAnnotationPresent(Path.class))) {
-                resourceMethods.add(method);
+            if (method.isBridge() || method.isSynthetic()) continue;
+            var annotated = annotatedDeclaration(resourceClass, method);
+            if (HttpMethodHandler.hasHttpMethodAnnotation(annotated) || annotated.isAnnotationPresent(Path.class)) {
+                if (!resourceMethods.contains(annotated)) resourceMethods.add(annotated);
             }
         }
 
         return resourceMethods;
+    }
+
+    /**
+     * The declaration whose annotations apply to a resource method: the method itself when it carries any Jakarta
+     * REST annotation, otherwise the first superclass or interface method it overrides that does. Invoking that
+     * declaration on the resource instance still runs the override.
+     */
+    private static Method annotatedDeclaration(Class<?> resourceClass, Method method) {
+        if (hasJakartaAnnotation(method)) return method;
+        var pending = new ArrayDeque<Class<?>>();
+        var seen = new HashSet<Class<?>>();
+        for (Class<?> type = resourceClass; type != null; type = type.getSuperclass()) pending.add(type);
+        while (!pending.isEmpty()) {
+            var type = pending.poll();
+            if (!seen.add(type)) continue;
+            for (var inherited : type.getInterfaces()) pending.add(inherited);
+            if (type == method.getDeclaringClass() && type != resourceClass) {
+                // keep walking: the declaring class may itself override an annotated declaration
+            }
+            try {
+                var candidate = type.getDeclaredMethod(method.getName(), method.getParameterTypes());
+                if (candidate != method && hasJakartaAnnotation(candidate)) return candidate;
+            } catch (NoSuchMethodException absent) {
+                // not declared here
+            }
+        }
+        return method;
+    }
+
+    private static boolean hasJakartaAnnotation(Method method) {
+        for (var annotation : method.getAnnotations()) {
+            var type = annotation.annotationType();
+            if (type.getName().startsWith("jakarta.ws.rs.") || type.isAnnotationPresent(jakarta.ws.rs.HttpMethod.class)) {
+                return true;
+            }
+        }
+        for (var annotations : method.getParameterAnnotations()) {
+            for (var annotation : annotations) {
+                if (annotation.annotationType().getName().startsWith("jakarta.ws.rs.")) return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -182,6 +227,7 @@ public class JakartaWsScanner {
         private final Class<?> applicationClass;
         private final Object singleton;
         private final RestProviders providers;
+        private boolean located;
 
         /**
          * Creates a new resource info object.
@@ -205,8 +251,20 @@ public class JakartaWsScanner {
         }
 
         private ResourceInfo atContext(String context) {
-            return new ResourceInfo(resourceClass, PathHandler.appendPath(context, basePath), resourceMethods,
+            var copy = new ResourceInfo(resourceClass, PathHandler.appendPath(context, basePath), resourceMethods,
                     applicationClass, singleton, providers);
+            copy.located = located;
+            return copy;
+        }
+
+        /** Marks the resource as returned by a sub-resource locator, whose fields the runtime never sets. */
+        ResourceInfo located() {
+            this.located = true;
+            return this;
+        }
+
+        boolean isLocated() {
+            return located;
         }
 
         /**

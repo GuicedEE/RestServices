@@ -27,13 +27,15 @@ final class GuicedResponseBuilder extends ResponseBuilder {
     private String reasonPhrase;
     private Object entity;
     private Annotation[] entityAnnotations = new Annotation[0];
+    private java.lang.reflect.Type entityType;
     private HeaderMultivaluedMap headers = new HeaderMultivaluedMap();
 
     @Override
     public Response build() {
         // A response without a status is the 204 of a no-entity response, or the 200 of one with an entity.
         int code = status != -1 ? status : entity == null ? 204 : 200;
-        return new GuicedResponse(code, reasonPhrase, entity, entityAnnotations, new HeaderMultivaluedMap(headers));
+        return new GuicedResponse(code, reasonPhrase, entity, entityAnnotations, new HeaderMultivaluedMap(headers))
+                .withEntityType(entityType);
     }
 
     @Override
@@ -43,6 +45,7 @@ final class GuicedResponseBuilder extends ResponseBuilder {
         copy.reasonPhrase = reasonPhrase;
         copy.entity = entity;
         copy.entityAnnotations = entityAnnotations;
+        copy.entityType = entityType;
         copy.headers = new HeaderMultivaluedMap(headers);
         return copy;
     }
@@ -62,6 +65,7 @@ final class GuicedResponseBuilder extends ResponseBuilder {
     @Override
     public ResponseBuilder entity(Object entity, Annotation[] annotations) {
         this.entity = entity instanceof jakarta.ws.rs.core.GenericEntity<?> generic ? generic.getEntity() : entity;
+        this.entityType = entity instanceof jakarta.ws.rs.core.GenericEntity<?> generic ? generic.getType() : null;
         this.entityAnnotations = annotations == null ? new Annotation[0] : annotations.clone();
         return this;
     }

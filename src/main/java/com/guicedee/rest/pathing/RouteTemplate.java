@@ -55,7 +55,7 @@ record RouteTemplate(Pattern pattern, List<String> parameters, int literals, int
         int literals = 0;
         int expressions = 0;
         while (variables.find()) {
-            String literal = path.substring(offset, variables.start());
+            String literal = decodeLiteral(path.substring(offset, variables.start()));
             expression.append(Pattern.quote(literal));
             literals += literal.length();
             String regex = variables.group(2);
@@ -65,9 +65,15 @@ record RouteTemplate(Pattern pattern, List<String> parameters, int literals, int
             parameters.add(variables.group(1));
             offset = variables.end();
         }
-        String suffix = path.substring(offset);
+        String suffix = decodeLiteral(path.substring(offset));
         expression.append(Pattern.quote(suffix));
         return new Specificity(literals + suffix.length(), expressions, suffix.length());
+    }
+
+    /** A percent-encoded value in a template matches the character it stands for, without double encoding. */
+    private static String decodeLiteral(String literal) {
+        if (literal.indexOf('%') < 0) return literal;
+        return java.net.URLDecoder.decode(literal.replace("+", "%2B"), java.nio.charset.StandardCharsets.UTF_8);
     }
 
     private record Specificity(int literals, int expressions, int suffixLength) {}

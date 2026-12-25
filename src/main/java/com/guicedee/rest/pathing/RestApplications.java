@@ -30,6 +30,7 @@ final class RestApplications {
             if (isApplication(type)) applications.add(type.asSubclass(Application.class));
         }
         var providerTypes = RestProviders.discover();
+        var serviceTypes = RestProviders.services();
         var registered = new ArrayList<JakartaWsScanner.ResourceInfo>();
         var mounted = new ArrayList<Mount>();
         var claimed = new HashSet<Class<?>>();
@@ -43,12 +44,18 @@ final class RestApplications {
             var application = IGuiceContext.get(type);
             var classes = application.getClasses();
             var singletons = application.getSingletons();
+            try {
+                RestUriInfo.inject(application);
+                for (var singleton : singletons) RestUriInfo.inject(singleton);
+            } catch (IllegalAccessException failure) {
+                throw new IllegalStateException("Cannot inject the context into " + type.getName(), failure);
+            }
             String prefix = type == explicitApplication
                     ? Environment.getSystemPropertyOrEnvironment("REST_APPLICATION_PATH", "/")
                     : type.getAnnotation(ApplicationPath.class).value();
             RestProviders providers;
             if (classes.isEmpty() && singletons.isEmpty()) {
-                providers = RestProviders.implicit(providerTypes, type);
+                providers = RestProviders.registered(implicitRegistrations(providerTypes, serviceTypes, type), application.getProperties());
                 for (var resource : candidates) {
                     registered.add(registration(resource, type, prefix, null, providers));
                 }
@@ -56,7 +63,8 @@ final class RestApplications {
                 var explicit = new LinkedHashMap<Class<?>, Object>();
                 classes.forEach(resource -> explicit.put(resource, null));
                 singletons.forEach(singleton -> explicit.put(singleton.getClass(), singleton));
-                providers = RestProviders.registered(explicit);
+                serviceTypes.forEach(service -> explicit.putIfAbsent(service, null));
+                providers = RestProviders.registered(explicit, application.getProperties());
                 explicit.forEach((resource, singleton) -> {
                     if (resource.isAnnotationPresent(Path.class)) {
                         claimed.add(resource);
@@ -64,6 +72,7 @@ final class RestApplications {
                     }
                 });
             }
+            providers.registry().bind(application);
             mounted.add(new Mount(PathHandler.normalizePath(prefix), providers));
         }
 
@@ -74,6 +83,14 @@ final class RestApplications {
         }
         resources = List.copyOf(registered);
         mounts = mounted.stream().sorted(Comparator.comparingInt((Mount mount) -> mount.path().length()).reversed()).toList();
+    }
+
+    private static java.util.Map<Class<?>, Object> implicitRegistrations(List<Class<?>> discovered,
+                                                                         List<Class<?>> services, Class<?> deployment) {
+        var registrations = new LinkedHashMap<Class<?>, Object>();
+        discovered.stream().filter(type -> sameDeployment(deployment, type)).forEach(type -> registrations.put(type, null));
+        services.forEach(type -> registrations.putIfAbsent(type, null));
+        return registrations;
     }
 
     List<JakartaWsScanner.ResourceInfo> resources() {

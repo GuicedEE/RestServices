@@ -88,7 +88,8 @@ public final class RestSecurityContext {
     }
 
     static SecurityContext forRequest(RoutingContext context) {
-        return new RequestSecurity(context);
+        var replaced = ResponseFilterRequest.replacedSecurity(context);
+        return replaced != null ? replaced : new RequestSecurity(context);
     }
 
     private record RequestSecurity(RoutingContext context) implements SecurityContext {

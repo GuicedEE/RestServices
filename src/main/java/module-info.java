@@ -19,12 +19,16 @@ module com.guicedee.rest {
     uses com.guicedee.vertx.web.spi.VertxHttpServerConfigurator;
     uses com.guicedee.vertx.web.spi.VertxHttpServerOptionsConfigurator;
     uses jakarta.ws.rs.ext.ExceptionMapper;
+    uses jakarta.ws.rs.core.Feature;
+    uses jakarta.ws.rs.container.DynamicFeature;
 
     requires transitive com.guicedee.vertx.web;
     requires com.guicedee.telemetry;
     requires transitive jakarta.ws.rs;
     requires jakarta.annotation;
     requires static jakarta.json.bind;
+    requires static jakarta.activation;
+    requires java.xml;
 
     exports com.guicedee.rest.services;
     exports com.guicedee.rest.pathing;
