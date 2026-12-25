@@ -122,6 +122,14 @@ public class ProviderSubsystemIntegrationTest {
     }
 
     @Test
+    void anEscapedPathCharacterMatchesTheCharacterItStandsFor() throws Exception {
+        assertEquals("bang", send("GET", "/api/probe/enc!", null).body());
+        assertEquals("bang", send("GET", "/api/probe/enc%21", null).body());
+        assertEquals("space", send("GET", "/api/probe/sp%20ace", null).body());
+        assertEquals(404, send("GET", "/api/probe/sp%2Face", null).statusCode());
+    }
+
+    @Test
     void aResponseFilterMayGiveAnEmptyResponseAnEntityAndMediaType() throws Exception {
         var replaced = send("GET", "/api/probe/empty", null, "X-Set-Entity", "yes", "Accept", "*/*");
         assertEquals(200, replaced.statusCode());
@@ -244,6 +252,20 @@ public class ProviderSubsystemIntegrationTest {
         @Produces(MediaType.TEXT_PLAIN)
         public String text(String text) {
             return "[" + text + "]";
+        }
+
+        @GET
+        @Path("enc%21")
+        @Produces(MediaType.TEXT_PLAIN)
+        public String bang() {
+            return "bang";
+        }
+
+        @GET
+        @Path("sp%20ace")
+        @Produces(MediaType.TEXT_PLAIN)
+        public String space() {
+            return "space";
         }
 
         @GET

@@ -55,7 +55,7 @@ record RouteTemplate(Pattern pattern, List<String> parameters, int literals, int
         int literals = 0;
         int expressions = 0;
         while (variables.find()) {
-            String literal = decodeLiteral(path.substring(offset, variables.start()));
+            String literal = canonical(path.substring(offset, variables.start()));
             expression.append(Pattern.quote(literal));
             literals += literal.length();
             String regex = variables.group(2);
@@ -65,15 +65,42 @@ record RouteTemplate(Pattern pattern, List<String> parameters, int literals, int
             parameters.add(variables.group(1));
             offset = variables.end();
         }
-        String suffix = decodeLiteral(path.substring(offset));
+        String suffix = canonical(path.substring(offset));
         expression.append(Pattern.quote(suffix));
         return new Specificity(literals + suffix.length(), expressions, suffix.length());
     }
 
-    /** A percent-encoded value in a template matches the character it stands for, without double encoding. */
-    private static String decodeLiteral(String literal) {
-        if (literal.indexOf('%') < 0) return literal;
-        return java.net.URLDecoder.decode(literal.replace("+", "%2B"), java.nio.charset.StandardCharsets.UTF_8);
+    /**
+     * The form in which a template literal and a request path are compared: a percent-encoded character that stands
+     * for a path character with no special meaning is replaced by the character, and every other escape stays
+     * encoded with upper-case hexadecimal digits, so {@code %21} and {@code !} match while {@code %20} and
+     * {@code %2F} are never confused with a space or a separator.
+     */
+    static String canonical(String path) {
+        if (path.indexOf('%') < 0) return path;
+        var out = new StringBuilder(path.length());
+        for (int index = 0; index < path.length(); index++) {
+            char current = path.charAt(index);
+            if (current == '%' && index + 2 < path.length()
+                    && Character.digit(path.charAt(index + 1), 16) >= 0 && Character.digit(path.charAt(index + 2), 16) >= 0) {
+                int value = Integer.parseInt(path.substring(index + 1, index + 3), 16);
+                if (value < 0x80 && plain((char) value)) {
+                    out.append((char) value);
+                } else {
+                    out.append('%').append(Character.toUpperCase(path.charAt(index + 1)))
+                            .append(Character.toUpperCase(path.charAt(index + 2)));
+                }
+                index += 2;
+            } else {
+                out.append(current);
+            }
+        }
+        return out.toString();
+    }
+
+    private static boolean plain(char value) {
+        return value >= 'a' && value <= 'z' || value >= 'A' && value <= 'Z' || value >= '0' && value <= '9'
+                || "-._~!$&'()*+,;=:@".indexOf(value) >= 0;
     }
 
     private record Specificity(int literals, int expressions, int suffixLength) {}
@@ -83,6 +110,7 @@ record RouteTemplate(Pattern pattern, List<String> parameters, int literals, int
     }
 
     Match match(String path, boolean locator) {
+        path = canonical(path);
         var match = pattern.matcher(path);
         if (!match.matches()) return null;
         String tail = locator ? match.group("tail") : null;
