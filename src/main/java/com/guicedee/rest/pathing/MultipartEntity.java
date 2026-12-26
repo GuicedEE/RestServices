@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.guicedee.rest.pathing;
 
+import com.guicedee.client.Environment;
 import io.vertx.core.http.HttpHeaders;
 import io.vertx.core.http.HttpServerRequest;
 import io.vertx.ext.web.Router;
 import io.vertx.ext.web.RoutingContext;
+import io.vertx.ext.web.handler.BodyHandler;
 import jakarta.ws.rs.BeanParam;
 import jakarta.ws.rs.CookieParam;
 import jakarta.ws.rs.FormParam;
@@ -28,18 +30,38 @@ import java.util.concurrent.ConcurrentHashMap;
  * that selects such a method, the body handler is run ahead of this registration on a request that presents an
  * opaque content type, so that it buffers the body untouched, and the content type is put back before the resource
  * is routed. Methods that declare form parameters keep the parsed form.</p>
+ *
+ * <p>Such a body is held in memory, where the parsed uploads of the web server go to disk, so these requests are
+ * read by a body handler of their own that is limited to {@value #LIMIT_DEFAULT} bytes unless the
+ * {@value #LIMIT_PROPERTY} property (or environment variable) names another limit. A larger body is refused with
+ * {@code 413}. The web server's own handler then finds the body already read and leaves it alone.</p>
  */
 final class MultipartEntity {
     private static final String ORIGINAL = MultipartEntity.class.getName() + ".contentType";
     private static final String MASKED = MultipartEntity.class.getName() + ".masked";
     private static final String MULTIPART = "multipart/form-data";
+    /** The largest multipart body, in bytes, held in memory for a method that takes the entity. */
+    static final String LIMIT_PROPERTY = "guicedee.rest.multipart.entity.limit";
+    static final long LIMIT_DEFAULT = 10L * 1024 * 1024;
     private static final Map<Method, Boolean> READS_ENTITY = new ConcurrentHashMap<>();
 
     private MultipartEntity() {}
 
     /** Shields multipart bodies from the body handler, ahead of every route registered so far. */
     static void install(Router router, RouteMatcher matcher) {
-        router.route().order(-1).consumes(MULTIPART).handler(context -> mask(context, matcher));
+        var body = BodyHandler.create(false).setBodyLimit(limit());
+        router.route().order(-1).consumes(MULTIPART).handler(context -> mask(context, matcher, body));
+    }
+
+    static long limit() {
+        var configured = Environment.getSystemPropertyOrEnvironment(LIMIT_PROPERTY, String.valueOf(LIMIT_DEFAULT));
+        try {
+            long limit = Long.parseLong(configured.trim());
+            if (limit > 0) return limit;
+        } catch (NumberFormatException ignored) {
+            // fall through to the default
+        }
+        return LIMIT_DEFAULT;
     }
 
     /** Puts back the content type that was hidden from the body handler. */
@@ -49,7 +71,7 @@ final class MultipartEntity {
         context.request().headers().set(HttpHeaders.CONTENT_TYPE, (String) context.get(ORIGINAL));
     }
 
-    private static void mask(RoutingContext context, RouteMatcher matcher) {
+    private static void mask(RoutingContext context, RouteMatcher matcher, BodyHandler body) {
         var request = context.request();
         String contentType = request.getHeader(HttpHeaders.CONTENT_TYPE);
         if (contentType == null || context.get(ORIGINAL) != null || !hasBody(request)
@@ -69,6 +91,8 @@ final class MultipartEntity {
             context.put(ORIGINAL, contentType);
             context.put(MASKED, Boolean.TRUE);
             request.headers().set(HttpHeaders.CONTENT_TYPE, "application/octet-stream");
+            body.handle(context); // reads the raw body within the limit, then continues the route chain
+            return;
         }
         context.next();
     }

@@ -135,6 +135,17 @@ public class ProviderSubsystemIntegrationTest {
     }
 
     @Test
+    void aMultipartEntityIsHeldInMemoryOnlyWithinTheConfiguredLimit() throws Exception {
+        String type = "multipart/form-data; boundary=XyZ";
+        String within = "x".repeat(1024 * 1024);
+        assertEquals("[" + within + "!]", send("POST", "/api/probe/anything", within, "Content-Type", type).body());
+        var over = send("POST", "/api/probe/anything", "y".repeat(11 * 1024 * 1024), "Content-Type", type);
+        assertEquals(413, over.statusCode(), "the default limit of 10 MiB refuses a larger raw multipart entity");
+        assertEquals("[ok!]", send("POST", "/api/probe/anything", "ok", "Content-Type", type).body(),
+                "the next request is served normally");
+    }
+
+    @Test
     void aMultipartRequestStillFillsTheFormParametersOfAMethodThatDeclaresThem() throws Exception {
         String body = "--XyZ\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\none\r\n--XyZ--\r\n";
         var form = send("POST", "/api/probe/formfield", body, "Content-Type", "multipart/form-data; boundary=XyZ");
