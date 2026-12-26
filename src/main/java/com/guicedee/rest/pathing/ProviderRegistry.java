@@ -41,6 +41,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -54,6 +56,11 @@ import java.util.concurrent.ConcurrentHashMap;
 final class ProviderRegistry implements Providers {
     private static final Object NONE = new Object();
     private static final Entry[] NO_ENTRIES = new Entry[0];
+    private static final Annotation[] NO_ANNOTATIONS = new Annotation[0];
+    /** Stands for every type or subtype of a family that no provider names. */
+    private static final String UNMATCHED = "$unmatched$";
+    /** A hard bound on the reader and writer candidate lists each registry keeps. */
+    private static final int MAX_CACHED_LISTS = 2048;
 
     private final Map<Class<?>, Object> registrations;
     private final Map<String, Object> properties;
@@ -74,8 +81,10 @@ final class ProviderRegistry implements Providers {
     private final boolean userReaders;
     private final boolean userWriters;
 
-    private final Map<Key, Object> readerCache = new ConcurrentHashMap<>();
-    private final Map<Key, Object> writerCache = new ConcurrentHashMap<>();
+    private final Map<LookupKey, Object[]> readerCache = new ConcurrentHashMap<>();
+    private final Map<LookupKey, Object[]> writerCache = new ConcurrentHashMap<>();
+    private volatile MediaIndex readerMedia;
+    private volatile MediaIndex writerMedia;
     private final Map<Key, Object> converterCache = new ConcurrentHashMap<>();
     private final Map<List<Class<?>>, Object> locatedMatchers = new ConcurrentHashMap<>();
     private final Map<ChainKey, RouteChain> chains = new ConcurrentHashMap<>();
@@ -453,6 +462,8 @@ final class ProviderRegistry implements Providers {
 
     private record Key(Class<?> type, Type generic, MediaType media) {}
 
+    private record LookupKey(Class<?> type, MediaType media) {}
+
     /** The route matcher of a class a sub-resource locator returned, built once per class and application. */
     Object located(Class<?> type, Class<?> applicationClass, java.util.function.Supplier<Object> factory) {
         var key = java.util.Arrays.asList(type, applicationClass == null ? Void.class : applicationClass);
@@ -526,25 +537,88 @@ final class ProviderRegistry implements Providers {
         return (MessageBodyWriter<Object>) lookup(writerCache, writers, StandardProviders.WRITERS, type, generic, annotations, media, false);
     }
 
-    private Object lookup(Map<Key, Object> cache, List<Entry> entries, List<StandardProviders.Standard> standard,
+    private Object lookup(Map<LookupKey, Object[]> cache, List<Entry> entries, List<StandardProviders.Standard> standard,
                           Class<?> type, Type generic, Annotation[] annotations, MediaType media, boolean reader) {
         // the candidates depend on the media type and subtype only, so a client that varies the parameters of its
         // Content-Type (charset, boundary, anything else) cannot grow the cache
         var essence = media == null || media.getParameters().isEmpty() ? media : new MediaType(media.getType(), media.getSubtype());
-        var key = new Key(type, generic == null ? type : generic, essence);
-        Object[] found = (Object[]) cache.get(key);
+        var key = new LookupKey(type, essence);
+        Object[] found = cache.get(key); // the common case: a media type some provider names, a single hash lookup
         if (found == null) {
-            found = candidates(entries, standard, type, essence);
-            RestDiagnostics.CANDIDATE_LISTS.incrementAndGet();
-            cache.put(key, found);
+            found = unseen(cache, entries, standard, type, essence, key, reader);
         }
         var wanted = media == null ? MediaType.WILDCARD_TYPE : media;
-        var supplied = annotations == null ? new Annotation[0] : annotations;
+        var supplied = annotations == null ? NO_ANNOTATIONS : annotations;
+        var handled = generic == null ? type : generic;
         for (Object candidate : found) {
             Object provider = candidate instanceof Entry entry ? entry.get() : candidate;
-            if (accepts(provider, type, key.generic(), supplied, wanted, reader)) return provider;
+            if (accepts(provider, type, handled, supplied, wanted, reader)) return provider;
         }
         return null;
+    }
+
+    /**
+     * The candidate list for a media type that is not cached under its own name. A media type no provider names
+     * (a client can send any Content-Type or Accept) is matched by the wildcards alone, so every such type of a
+     * family shares one entry, and the cache holds no more entries than the registered providers can tell apart.
+     */
+    private Object[] unseen(Map<LookupKey, Object[]> cache, List<Entry> entries, List<StandardProviders.Standard> standard,
+                            Class<?> type, MediaType essence, LookupKey key, boolean reader) {
+        var canonical = essence == null ? null : canonical(essence, mediaIndex(entries, standard, reader));
+        var shared = canonical == essence ? key : new LookupKey(type, canonical);
+        Object[] found = shared == key ? null : cache.get(shared);
+        if (found == null) {
+            found = candidates(entries, standard, type, canonical);
+            RestDiagnostics.CANDIDATE_LISTS.incrementAndGet();
+            if (cache.size() < MAX_CACHED_LISTS) cache.put(shared, found); // a hard stop, however many providers there are
+        }
+        return found;
+    }
+
+    private MediaIndex mediaIndex(List<Entry> entries, List<StandardProviders.Standard> standard, boolean reader) {
+        var index = reader ? readerMedia : writerMedia;
+        if (index == null) {
+            index = new MediaIndex(entries, standard);
+            if (reader) readerMedia = index; else writerMedia = index;
+        }
+        return index;
+    }
+
+    /** The media type, or the media type of its family that selects the same providers. */
+    private static MediaType canonical(MediaType media, MediaIndex index) {
+        var family = index.families.get(media.getType());
+        if (family == null) {
+            if ("*".equals(media.getType())) family = index.wildcard; // */* is never replaced, */x if no provider names it
+            else return "*".equals(media.getSubtype()) ? index.unknownRange : index.unknown;
+        }
+        var subtype = media.getSubtype();
+        return "*".equals(subtype) || family.subtypes.contains(subtype) ? media : family.unmatched;
+    }
+
+    /** The media types the readers or writers declare, to tell a type a provider names from one it cannot. */
+    private static final class MediaIndex {
+        /** The subtypes some provider names for a type, with the stand-in for any other subtype of that type. */
+        record Family(Set<String> subtypes, MediaType unmatched) {
+            Family(String type) {
+                this(new TreeSet<>(String.CASE_INSENSITIVE_ORDER), new MediaType(type, UNMATCHED));
+            }
+        }
+
+        final Map<String, Family> families = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        final Family wildcard = new Family("*"); // stands in when no provider names a wildcard type
+        final MediaType unknown = new MediaType(UNMATCHED, UNMATCHED);
+        final MediaType unknownRange = new MediaType(UNMATCHED, "*");
+
+        MediaIndex(List<Entry> entries, List<StandardProviders.Standard> standard) {
+            for (var entry : entries) add(entry.media);
+            for (var provider : standard) add(provider.media());
+        }
+
+        private void add(MediaType[] media) {
+            for (var declared : media) {
+                families.computeIfAbsent(declared.getType(), Family::new).subtypes().add(declared.getSubtype());
+            }
+        }
     }
 
     /** The concrete media type an application writer declares for the entity, if one accepts it. */

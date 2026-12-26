@@ -167,6 +167,45 @@ public class ProviderSubsystemIntegrationTest {
     }
 
     @Test
+    void aClientCannotGrowTheReaderCacheWithMediaTypesNoProviderNames() throws Exception {
+        assertEquals("[x!]", send("POST", "/api/probe/free", "x", "Content-Type", "text/x-sub-warm").body());
+        assertEquals("[x!]", send("POST", "/api/probe/free", "x", "Content-Type", "other/x-sub-warm").body());
+        long before = RestDiagnostics.candidateLists();
+        for (int index = 0; index < 300; index++) {
+            assertEquals("[x!]", send("POST", "/api/probe/free", "x", "Content-Type", "text/x-sub" + index).body());
+            assertEquals("[x!]", send("POST", "/api/probe/free", "x", "Content-Type", "other" + index + "/x-sub" + index).body());
+        }
+        assertEquals(before, RestDiagnostics.candidateLists(),
+                "every media type no provider names shares one candidate list for its family");
+    }
+
+    @Test
+    void aClientCannotGrowTheWriterCacheWithAcceptValuesNoProviderNames() throws Exception {
+        send("GET", "/api/probe/freeout", null, "Accept", "text/x-sub-warm");
+        send("GET", "/api/probe/freeout", null, "Accept", "other/x-sub-warm");
+        long before = RestDiagnostics.candidateLists();
+        for (int index = 0; index < 300; index++) {
+            send("GET", "/api/probe/freeout", null, "Accept", "text/x-sub" + index);
+            send("GET", "/api/probe/freeout", null, "Accept", "other" + index + "/x-sub" + index + ", text/x-tag;q=0.1");
+        }
+        assertEquals(before, RestDiagnostics.candidateLists(),
+                "every Accept value no provider names shares one candidate list for its family");
+        assertEquals("tag:alpha", send("GET", "/api/probe/freeout", null, "Accept", "text/x-tag").body(),
+                "a type a provider names is still served by that provider");
+        assertEquals("tag:alpha", send("GET", "/api/probe/freeout", null, "Accept", "text/*").body());
+        assertEquals("tag:alpha", send("GET", "/api/probe/freeout", null, "Accept", "*/*").body());
+    }
+
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "rest.hotpath", matches = "true")
+    void timesTheProviderLookup() throws Exception {
+        var report = send("GET", "/api/probe/lookupbench?calls=400000", null);
+        assertEquals(200, report.statusCode());
+        System.out.println("LOOKUP TIMING" + System.lineSeparator() + report.body());
+        java.nio.file.Files.writeString(java.nio.file.Path.of("target", "lookup-timing.txt"), report.body());
+    }
+
+    @Test
     void aSubResourceClassIsScannedOnceNotOnEveryRequest() throws Exception {
         assertEquals("located", send("GET", "/api/probe/located/hello", null).body());
         long scans = RestDiagnostics.resourceScans();
@@ -313,6 +352,52 @@ public class ProviderSubsystemIntegrationTest {
         @Produces(MediaType.TEXT_PLAIN)
         public String echo(Tag tag) {
             return tag.value;
+        }
+
+        @POST
+        @Path("free")
+        @Produces(MediaType.TEXT_PLAIN)
+        public String free(String text) {
+            return "[" + text + "]";
+        }
+
+        @GET
+        @Path("freeout")
+        public Tag freeOut() {
+            return new Tag("alpha");
+        }
+
+        @GET
+        @Path("lookupbench")
+        @Produces(MediaType.TEXT_PLAIN)
+        public String lookupBench(@QueryParam("calls") int calls) {
+            var none = new Annotation[0];
+            var tag = MediaType.valueOf("text/x-tag");
+            var unseen = new MediaType[64];
+            for (int i = 0; i < unseen.length; i++) unseen[i] = MediaType.valueOf("text/x-sub" + i);
+            var report = new StringBuilder();
+            long sink = 0;
+            var names = new String[]{"known reader", "known writer", "unseen reader", "unseen writer"};
+            for (int mode = 0; mode < names.length; mode++) {
+                var name = names[mode];
+                double[] rounds = new double[7];
+                for (int round = -2; round < 7; round++) { // two warm-up rounds
+                    long started = System.nanoTime();
+                    for (int i = 0; i < calls; i++) {
+                        switch (mode) {
+                            case 0 -> sink += providers.getMessageBodyReader(Tag.class, Tag.class, none, tag) == null ? 0 : 1;
+                            case 1 -> sink += providers.getMessageBodyWriter(Tag.class, Tag.class, none, tag) == null ? 0 : 1;
+                            case 2 -> sink += providers.getMessageBodyReader(String.class, String.class, none, unseen[i & 63]) == null ? 0 : 1;
+                            default -> sink += providers.getMessageBodyWriter(String.class, String.class, none, unseen[i & 63]) == null ? 0 : 1;
+                        }
+                    }
+                    if (round >= 0) rounds[round] = (System.nanoTime() - started) / (double) calls;
+                }
+                java.util.Arrays.sort(rounds);
+                report.append(String.format("%-14s median %.0f ns/call  best %.0f  worst %.0f  (%d calls x 7 rounds)%n",
+                        name, rounds[3], rounds[0], rounds[6], calls));
+            }
+            return report + "sink " + sink;
         }
 
         @POST
