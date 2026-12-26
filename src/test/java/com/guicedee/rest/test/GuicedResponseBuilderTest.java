@@ -92,4 +92,12 @@ class GuicedResponseBuilderTest {
         assertNull(Link.fromUri("http://x").rel("r").build().getTitle());
         assertFalse(Link.fromUri("http://x").rel("r").build().getRels().isEmpty());
     }
+
+    @Test
+    void aLocaleIsWrittenAsALanguageTagAndReadBackFromEitherForm() {
+        var delegate = RuntimeDelegate.getInstance().createHeaderDelegate(java.util.Locale.class);
+        assertEquals("fr-CA", delegate.toString(java.util.Locale.CANADA_FRENCH));
+        assertEquals(java.util.Locale.CANADA_FRENCH, delegate.fromString("fr-CA"));
+        assertEquals(java.util.Locale.CANADA_FRENCH, delegate.fromString("fr_CA"));
+    }
 }

@@ -11,10 +11,12 @@ import io.github.classgraph.ClassInfo;
 import io.github.classgraph.ScanResult;
 import jakarta.ws.rs.ApplicationPath;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.core.Application;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -39,9 +41,21 @@ public class JakartaWsScanner {
         resources.addAll(Discovery.annotatedClasses(Path.class));
         return resources.stream()
                 .filter(Discovery::isConcrete)
-                .filter(type -> type.getEnclosingClass() == null)
+                .filter(JakartaWsScanner::isDiscoverable)
                 .filter(type -> matchesPackage(type.getPackageName(), packageFilter))
                 .toList();
+    }
+
+    /**
+     * Resources are discovered only at top level, but a public static member class that is an
+     * {@link Application} with an {@link ApplicationPath} is a deployable application too: archives
+     * commonly declare theirs next to the test or resource that uses it.
+     */
+    public static boolean isDiscoverable(Class<?> type) {
+        if (type.getEnclosingClass() == null) return true;
+        int modifiers = type.getModifiers();
+        return type.isMemberClass() && Modifier.isStatic(modifiers) && Modifier.isPublic(modifiers)
+                && type.isAnnotationPresent(ApplicationPath.class) && Application.class.isAssignableFrom(type);
     }
 
     /** Discovers resource registrations with their Jakarta REST application paths. */
