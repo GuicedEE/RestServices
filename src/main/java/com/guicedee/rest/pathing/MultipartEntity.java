@@ -39,7 +39,7 @@ final class MultipartEntity {
 
     /** Shields multipart bodies from the body handler, ahead of every route registered so far. */
     static void install(Router router, RouteMatcher matcher) {
-        router.route().order(-1).handler(context -> mask(context, matcher));
+        router.route().order(-1).consumes(MULTIPART).handler(context -> mask(context, matcher));
     }
 
     /** Puts back the content type that was hidden from the body handler. */
