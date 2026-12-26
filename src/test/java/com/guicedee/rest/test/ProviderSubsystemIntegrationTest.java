@@ -142,6 +142,12 @@ public class ProviderSubsystemIntegrationTest {
     }
 
     @Test
+    void aContentLanguageHeaderIsReadBackAsALocale() throws Exception {
+        assertEquals("L=en-US", send("PUT", "/api/probe/lang", "x", "Content-Language", "en-us", "Content-Type", "text/plain").body());
+        assertEquals("L=fr-CA", send("PUT", "/api/probe/lang", "x", "Content-Language", "fr-CA", "Content-Type", "*/*").body());
+    }
+
+    @Test
     void anEscapedPathCharacterMatchesTheCharacterItStandsFor() throws Exception {
         assertEquals("bang", send("GET", "/api/probe/enc!", null).body());
         assertEquals("bang", send("GET", "/api/probe/enc%21", null).body());
@@ -361,6 +367,13 @@ public class ProviderSubsystemIntegrationTest {
         @Produces(MediaType.TEXT_PLAIN)
         public String anything(String entity) {
             return "[" + entity + "]";
+        }
+
+        @jakarta.ws.rs.PUT
+        @Path("lang")
+        @Produces(MediaType.TEXT_PLAIN)
+        public String lang(@Context jakarta.ws.rs.core.HttpHeaders headers, String ignored) {
+            return "L=" + headers.getLanguage().toLanguageTag();
         }
 
         @POST

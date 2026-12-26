@@ -99,5 +99,8 @@ class GuicedResponseBuilderTest {
         assertEquals("fr-CA", delegate.toString(java.util.Locale.CANADA_FRENCH));
         assertEquals(java.util.Locale.CANADA_FRENCH, delegate.fromString("fr-CA"));
         assertEquals(java.util.Locale.CANADA_FRENCH, delegate.fromString("fr_CA"));
+        assertEquals("en-us", delegate.toString(new java.util.Locale("en-us")),
+                "a Locale built from a whole tag has no valid language subtag and is written as it was built");
+        assertEquals("*", delegate.toString(new java.util.Locale("*")));
     }
 }

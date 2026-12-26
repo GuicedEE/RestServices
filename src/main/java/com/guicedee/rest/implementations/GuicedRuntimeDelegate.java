@@ -68,9 +68,13 @@ public class GuicedRuntimeDelegate extends RuntimeDelegate {
             return (HeaderDelegate<T>) GuicedHeaderDelegates.of(GuicedHeaderDelegates::newCookie, GuicedHeaderDelegates::formatNewCookie);
         }
         if (type == java.util.Locale.class) {
-            // a language tag is the header form, such as fr-CA; Locale.toString would give fr_CA
+            // a language tag is the header form, such as fr-CA; Locale.toString would give fr_CA. A locale whose
+            // language is not a valid subtag, such as new Locale("en-us") or the "*" range, has no tag ("und"), so
+            // it is written as it was built
             return (HeaderDelegate<T>) GuicedHeaderDelegates.of(
-                    text -> java.util.Locale.forLanguageTag(text.trim().replace('_', '-')), java.util.Locale::toLanguageTag);
+                    text -> java.util.Locale.forLanguageTag(text.trim().replace('_', '-')),
+                    locale -> locale.toLanguageTag().equals("und") && !locale.toString().isEmpty()
+                            ? locale.toString().replace('_', '-') : locale.toLanguageTag());
         }
         if (type == Cookie.class) {
             return (HeaderDelegate<T>) GuicedHeaderDelegates.of(GuicedHeaderDelegates::cookie, GuicedHeaderDelegates::formatCookie);
