@@ -458,7 +458,7 @@ Every provider is resolved once per application, when the routes are registered.
 
 Server-Sent Events are supported. Declare `@Context SseEventSink` and `@Context Sse` on a method that produces `text/event-stream`. Events are written as chunked output, and `Sse.newBroadcaster()` fans an event out to many sinks. `SeBootstrap` is intentionally unsupported: Guiced REST is started by the Vert.x web server, not by a bootstrap provider. This is recorded as an applicability exclusion in the MicroProfile TCK matrix.
 
-Provider classes are created by Guice, or through a public constructor whose parameters are all `@Context` types. Multipart bodies (`multipart/form-data`) are consumed by the Guiced web server's body handler as form attributes and uploads, so they are not available as a raw entity. Jakarta REST defines no multipart parsing. Provider code does not change the dispatch rules above. Pre-matching filters run on a worker thread so a blocking filter never stalls the event loop.
+Provider classes are created by Guice, or through a public constructor whose parameters are all `@Context` types. A `multipart/form-data` request is parsed by the Guiced web server's body handler into form attributes and uploads, which `@FormParam` and `@BeanParam` parameters read. When the selected method instead takes the entity, as a `String`, `byte[]`, `InputStream`, `Reader`, `File` or `DataSource`, and declares no form parameters, the raw multipart body is kept and handed to the entity provider. Jakarta REST defines no multipart parsing. Provider code does not change the dispatch rules above. Pre-matching filters run on a worker thread so a blocking filter never stalls the event loop.
 
 ## 🔌 SPI & Extension Points
 

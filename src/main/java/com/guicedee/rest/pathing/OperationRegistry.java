@@ -91,6 +91,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
         dispatcher.route()
                 .handler(this::authenticate)
                 .handler(context -> dispatch(context, dispatcher));
+        MultipartEntity.install(builder, matcher);
         builder.route().handler(context -> route(context, matcher, application, deploymentPath, dispatcher));
         return builder;
     }
@@ -103,6 +104,7 @@ public class OperationRegistry implements VertxRouterConfigurator<OperationRegis
     private void route(RoutingContext context, RouteMatcher matcher, JakartaWsScanner.ApplicationRoutes application,
                        String deploymentPath, Router dispatcher) {
         RouteMatcher.Decision decision;
+        MultipartEntity.restore(context);
         String path = RouteMatcher.requestPath(context);
         try {
             decision = matcher.select(context, path);

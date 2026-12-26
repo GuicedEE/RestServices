@@ -124,6 +124,24 @@ public class ProviderSubsystemIntegrationTest {
     }
 
     @Test
+    void aMultipartEntityIsHandedToAnEntityParameterAsTheRawBody() throws Exception {
+        String body = "--XyZ\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\none\r\n--XyZ--\r\n";
+        var echoed = send("POST", "/api/probe/anything", body, "Content-Type", "multipart/form-data; boundary=XyZ");
+        assertEquals("[" + body + "!]", echoed.body());
+        var bare = send("POST", "/api/probe/anything", "string", "Content-Type", "multipart/form-data; boundary=XyZ");
+        assertEquals("[string!]", bare.body());
+        assertEquals("[plain!]", send("POST", "/api/probe/anything", "plain", "Content-Type", "text/plain").body(),
+                "other requests keep their length headers and body handling");
+    }
+
+    @Test
+    void aMultipartRequestStillFillsTheFormParametersOfAMethodThatDeclaresThem() throws Exception {
+        String body = "--XyZ\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\none\r\n--XyZ--\r\n";
+        var form = send("POST", "/api/probe/formfield", body, "Content-Type", "multipart/form-data; boundary=XyZ");
+        assertEquals("a=one", form.body());
+    }
+
+    @Test
     void anEscapedPathCharacterMatchesTheCharacterItStandsFor() throws Exception {
         assertEquals("bang", send("GET", "/api/probe/enc!", null).body());
         assertEquals("bang", send("GET", "/api/probe/enc%21", null).body());
@@ -343,6 +361,13 @@ public class ProviderSubsystemIntegrationTest {
         @Produces(MediaType.TEXT_PLAIN)
         public String anything(String entity) {
             return "[" + entity + "]";
+        }
+
+        @POST
+        @Path("formfield")
+        @Produces(MediaType.TEXT_PLAIN)
+        public String formField(@jakarta.ws.rs.FormParam("a") String a) {
+            return "a=" + a;
         }
 
         @GET
